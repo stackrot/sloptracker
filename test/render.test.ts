@@ -1,9 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { LISTED } from "../worker/companies";
+import { LISTED, PRIVATE } from "../worker/companies";
 import type { Board, Item } from "../worker/data";
 import { renderPage } from "../worker/render";
 import { renderText } from "../worker/text";
 import worker from "../worker/index";
+
+function structuredData(html: string): Record<string, unknown>
+{
+	const match = html.match(
+		/<script type="application\/ld\+json">(.*?)<\/script>/s);
+	return JSON.parse(match![1]);
+}
 
 const board: Board[] = [{
 	company: LISTED[0],
@@ -47,6 +54,31 @@ describe("render", () => {
 
 		expect(html).toContain("<polyline");
 		expect(html).toContain("3 nov 2026");
+	});
+
+	test("gives each company page its own title and canonical", () => {
+		const company = PRIVATE[0];
+		const html = renderPage({ board, history: [], news: [],
+			company: company.id });
+
+		expect(html).toContain(
+			`<title>${company.name} valuation and news · sloptracker</title>`);
+		expect(html).toContain('<link rel="canonical" ' +
+			`href="https://slop.stackrot.dev/?c=${company.id}">`);
+		expect(html).toContain(`${company.name} was last valued at`);
+	});
+
+	test("describes each page in structured data", () => {
+		const home = renderPage({ board, history: [], news: [] });
+		const page = renderPage({ board, history: [], news: [],
+			company: LISTED[0].id });
+
+		expect(structuredData(home)).toMatchObject({ "@type": "WebSite" });
+		expect(structuredData(page)).toMatchObject({
+			"@type": "WebPage",
+			url: `https://slop.stackrot.dev/?c=${LISTED[0].id}`,
+			about: { "@type": "Organization", name: LISTED[0].name },
+		});
 	});
 
 	test("renders a plain-text board for the terminal", () => {

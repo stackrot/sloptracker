@@ -18,7 +18,89 @@ export interface Page {
 	company?: string;
 }
 
+interface Meta {
+	title: string;
+	description: string;
+	url: string;
+	// The company the page is about, for its structured data.
+	about?: string;
+}
+
+const HOME: Meta = {
+	title: "sloptracker · ai market caps and news",
+	description: "Market caps, private valuations and news for the " +
+		"companies riding the AI boom.",
+	url: `${ORIGIN}/`,
+};
+
+const SITE = { "@type": "WebSite", name: "sloptracker", url: HOME.url };
+
 const NAMES = new Map(COMPANIES.map((company) => [company.id, company.name]));
+
+function companyUrl(id: string): string
+{
+	return `${ORIGIN}/?c=${id}`;
+}
+
+function pageMeta(company?: string): Meta
+{
+	const listed = LISTED.find((c) => c.id === company);
+	if (listed)
+		return {
+			title: `${listed.name} market cap and news · sloptracker`,
+			description: "Market cap, daily change and the latest news " +
+				`for ${listed.name}, ticker ${listed.symbol}.`,
+			url: companyUrl(listed.id),
+			about: listed.name,
+		};
+
+	const unlisted = PRIVATE.find((c) => c.id === company);
+	if (unlisted)
+		return {
+			title: `${unlisted.name} valuation and news · sloptracker`,
+			description: `${unlisted.name} was last valued at ` +
+				`${money(unlisted.valuation)} (${unlisted.event}, ` +
+				`${day(unlisted.date)}). This page tracks the latest ` +
+				`news about ${unlisted.name}.`,
+			url: companyUrl(unlisted.id),
+			about: unlisted.name,
+		};
+
+	return HOME;
+}
+
+function schema(meta: Meta): object
+{
+	if (!meta.about)
+		return {
+			...SITE,
+			description: meta.description,
+			publisher: {
+				"@type": "Person",
+				name: "stackrot",
+				url: "https://stackrot.dev/",
+			},
+		};
+
+	return {
+		"@type": "WebPage",
+		name: meta.title,
+		url: meta.url,
+		description: meta.description,
+		isPartOf: SITE,
+		about: { "@type": "Organization", name: meta.about },
+	};
+}
+
+// Escaping "<" stops the JSON from ever closing its script element.
+function structuredData(meta: Meta): string
+{
+	const json = JSON.stringify({
+		"@context": "https://schema.org",
+		...schema(meta),
+	}).replace(/</g, "\\u003c");
+	return `<script type="application/ld+json">${json}</script>`;
+}
 
 function time(ms: number): string
 {
@@ -201,8 +283,9 @@ function hints(): string
 
 export function renderPage(page: Page): string
 {
-	const description = "Market caps, private valuations and news for the " +
-		"companies riding the AI boom.";
+	const meta = pageMeta(page.company);
+	const title = escape(meta.title);
+	const description = escape(meta.description);
 	return `<!doctype html>
 <html lang="en-GB">
 <head>
@@ -210,19 +293,20 @@ export function renderPage(page: Page): string
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="${description}">
 <meta name="theme-color" content="#080806">
-<link rel="canonical" href="${ORIGIN}/">
-<meta property="og:title" content="sloptracker">
+<link rel="canonical" href="${meta.url}">
+<meta property="og:title" content="${title}">
 <meta property="og:description" content="${description}">
 <meta property="og:type" content="website">
-<meta property="og:url" content="${ORIGIN}/">
+<meta property="og:url" content="${meta.url}">
 <meta property="og:image" content="${ORIGIN}/icon.png">
 <meta name="twitter:card" content="summary">
-<title>sloptracker · ai market caps and news</title>
+<title>${title}</title>
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon.png">
 <link rel="stylesheet" href="/styles.css?v=${ASSET_VERSIONS.css}">
 <script src="/site.js?v=${ASSET_VERSIONS.js}" defer></script>
+${structuredData(meta)}
 </head>
 <body>
 <div class="overlay grain" aria-hidden="true"></div>
