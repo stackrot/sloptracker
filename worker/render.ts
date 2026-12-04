@@ -281,6 +281,17 @@ function hints(): string
 </section>`;
 }
 
+export function renderSitemap(): string
+{
+	const urls = [HOME.url, ...COMPANIES.map((c) => companyUrl(c.id))];
+	const entries = urls.map((url) => `<url><loc>${url}</loc></url>`);
+	return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${entries.join("\n")}
+</urlset>
+`;
+}
+
 export function renderPage(page: Page): string
 {
 	const meta = pageMeta(page.company);

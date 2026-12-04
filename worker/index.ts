@@ -1,6 +1,6 @@
 import { PRIVATE } from "./companies";
 import { board, history, isCompany, news } from "./data";
-import { renderPage } from "./render";
+import { renderPage, renderSitemap } from "./render";
 import { sync } from "./sync";
 import { renderText } from "./text";
 
@@ -104,6 +104,17 @@ async function status(env: Env): Promise<Response>
 	});
 }
 
+function sitemap(): Response
+{
+	return new Response(renderSitemap(), {
+		headers: {
+			...SECURITY_HEADERS,
+			"cache-control": CACHE,
+			"content-type": "application/xml; charset=utf-8",
+		},
+	});
+}
+
 async function home(request: Request, env: Env, company?: string)
 	: Promise<Response>
 {
@@ -151,6 +162,8 @@ async function route(request: Request, env: Env): Promise<Response>
 		return stories(env, company);
 	case "/api/status":
 		return status(env);
+	case "/sitemap.xml":
+		return sitemap();
 	default:
 		return url.pathname.startsWith("/api/")
 			? json({ error: "not found" }, 404)

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { LISTED, PRIVATE } from "../worker/companies";
+import { COMPANIES, LISTED, PRIVATE } from "../worker/companies";
 import type { Board, Item } from "../worker/data";
 import { renderPage } from "../worker/render";
 import { renderText } from "../worker/text";
@@ -105,5 +105,18 @@ describe("routing", () => {
 
 		expect(response.status).toBe(404);
 		expect(await response.json()).toEqual({ error: "not found" });
+	});
+
+	test("lists every company page in the sitemap", async () => {
+		const response = await worker.fetch(
+			new Request("https://slop.stackrot.dev/sitemap.xml"), env);
+		const xml = await response.text();
+
+		expect(response.headers.get("content-type"))
+			.toStartWith("application/xml");
+		expect(xml).toContain("<loc>https://slop.stackrot.dev/</loc>");
+		for (const company of COMPANIES)
+			expect(xml).toContain(
+				`<loc>https://slop.stackrot.dev/?c=${company.id}</loc>`);
 	});
 });
