@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 
-const MIGRATIONS = new URL("../migrations/", import.meta.url);
+const MIGRATIONS = `${import.meta.dir}/../migrations`;
 
 type Value = string | number | null;
 
@@ -55,6 +55,6 @@ export class MemoryDb {
 	constructor()
 	{
 		for (const name of readdirSync(MIGRATIONS).sort())
-			this.db.exec(readFileSync(new URL(name, MIGRATIONS), "utf8"));
+			this.db.exec(readFileSync(`${MIGRATIONS}/${name}`, "utf8"));
 	}
 }

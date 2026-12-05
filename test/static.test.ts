@@ -3,10 +3,14 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { ASSET_VERSIONS } from "../worker/render";
 
+function file(path: string): Buffer
+{
+	return readFileSync(`${import.meta.dir}/../public/${path}`);
+}
+
 function version(path: string): string
 {
-	const bytes = readFileSync(new URL(`../public/${path}`, import.meta.url));
-	return createHash("sha256").update(bytes).digest("hex").slice(0, 8);
+	return createHash("sha256").update(file(path)).digest("hex").slice(0, 8);
 }
 
 // These files are served as immutable, so every reference must change
@@ -18,10 +22,8 @@ describe("asset versions", () => {
 	});
 
 	test("static pages reference current assets", () => {
-		const page = readFileSync(
-			new URL("../public/404.html", import.meta.url), "utf8");
-		const styles = readFileSync(
-			new URL("../public/styles.css", import.meta.url), "utf8");
+		const page = file("404.html").toString();
+		const styles = file("styles.css").toString();
 
 		expect(page).toContain(`/styles.css?v=${version("styles.css")}`);
 		expect(styles).toContain(`/noise.svg?v=${version("noise.svg")}`);
