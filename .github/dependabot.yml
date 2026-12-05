@@ -6,3 +6,18 @@ updates:
     directory: /
     schedule:
       interval: weekly
+
+  # wrangler, typescript and the Bun types only build and check the Worker,
+  # so they move together in one PR a month. Dependabot has no security
+  # updates for bun, and the week's cooldown keeps a bad release out of an
+  # auto-merged PR.
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      tooling:
+        patterns:
+          - "*"
