@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { COMPANIES, LISTED, PRIVATE } from "../worker/companies";
+import { COMPANIES, LISTED, PRIVATE, SYMBOLS } from "../worker/companies";
 import { FEEDS } from "../worker/feeds";
 import { RUN_INTERVAL } from "../worker/sync";
 
@@ -46,12 +46,13 @@ describe("companies", () => {
 			expect(id).toMatch(/^[a-z0-9-]+$/);
 	});
 
-	test("have unique tickers", () => {
+	// Stored totals are matched on this list, so its order must not follow
+	// the order companies happen to be listed in.
+	test("have unique tickers, kept in a fixed order for the totals", () => {
 		const symbols = LISTED.map((company) => company.symbol);
 
 		expect(new Set(symbols).size).toBe(symbols.length);
-		for (const symbol of symbols)
-			expect(symbol).toMatch(/^[A-Z.]+$/);
+		expect(JSON.parse(SYMBOLS)).toEqual([...symbols].sort());
 	});
 
 	test("give each valuation a real date and a web source", () => {

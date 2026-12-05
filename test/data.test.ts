@@ -4,6 +4,7 @@ import type { Database } from "bun:sqlite";
 import { LISTED } from "../worker/companies";
 import { board, pageData, news as stories } from "../worker/data";
 import { FEEDS } from "../worker/feeds";
+import { money } from "../worker/format";
 import worker from "../worker/index";
 import { RUN_INTERVAL, sync } from "../worker/sync";
 import { MemoryDb } from "./d1";
@@ -225,30 +226,58 @@ describe("history", () => {
 		await cycle();
 		db.query("INSERT INTO history VALUES (?1, 'GONE', 5e12)")
 			.run(day(FIRST));
+		quote = { ...quote, c: 120 };
+		await run(LISTED.length + 1);
+
+		const [point] = await history();
+		expect(point.total).toBe(combined(FIRST));
+		expect(point.total).toBeLessThan(5e12);
+	});
+
+	test("charts the last year only", async () => {
+		const old = FIRST - 400 * DAY;
+		quote = { ...quote, t: old / 1000 };
+		await cycle();
+		quote = { ...quote, t: FIRST / 1000 };
 		await cycle(LISTED.length);
 
-		expect(await history())
-			.toEqual([{ day: day(FIRST), total: combined(FIRST) }]);
+		expect(db.query("SELECT day FROM totals ORDER BY day").all())
+			.toEqual([{ day: day(old) }, { day: day(FIRST) }]);
+		expect((await history()).map((point) => point.day))
+			.toEqual([day(FIRST)]);
 	});
 
 	test("sums the year again at the start of each cycle", async () => {
+		const old = FIRST - 350 * DAY;
+		quote = { ...quote, t: old / 1000 };
 		await cycle();
-		quote = { ...quote, t: SECOND / 1000 };
+		quote = { ...quote, t: FIRST / 1000 };
 		await cycle(LISTED.length);
-		// As if the first day had been summed for another list of companies.
-		db.query("UPDATE totals SET listed = '[]', total = 1 WHERE day = ?1")
-			.run(day(FIRST));
+		// As if the old day had been summed for another list of companies.
+		db.query("UPDATE totals SET listed = '[]' WHERE day = ?1")
+			.run(day(old));
 
 		await run(2 * LISTED.length + 1);
 		expect((await history()).map((point) => point.day))
-			.toEqual([day(SECOND)]);
+			.toEqual([day(FIRST)]);
 
 		await run(2 * LISTED.length);
 		expect(await history()).toEqual([
+			{ day: day(old), total: combined(old) },
 			{ day: day(FIRST), total: combined(FIRST) },
-			{ day: day(SECOND), total: combined(SECOND) },
 		]);
 	});
+
+	test("sums the year again without a quote for the first company",
+		async () => {
+			await cycle();
+			db.query("UPDATE totals SET listed = '[]'").run();
+			quote = { c: 0, pc: 0, t: 0 };
+			await run(LISTED.length);
+
+			expect(await history())
+				.toEqual([{ day: day(FIRST), total: combined(FIRST) }]);
+		});
 
 	test("only writes a total when it changes", async () => {
 		await cycle();
@@ -282,7 +311,7 @@ describe("pages", () => {
 		expect(memory.trips).toHaveLength(1);
 		expect(memory.trips[0]).toHaveLength(3);
 		expect(html).toContain("<polyline");
-		expect(html).toContain("$16.2B");
+		expect(html).toContain(money(combined(SECOND)));
 		expect(html).toContain("Nvidia ships a chip");
 	});
 
@@ -292,7 +321,7 @@ describe("pages", () => {
 		expect(memory.trips).toHaveLength(1);
 		expect(memory.trips[0]).toHaveLength(2);
 		expect(memory.trips[0].join()).not.toContain("totals");
-		expect(text).toContain("combined                    $16.2B");
+		expect(text).toContain(`  ${money(combined(SECOND))}  `);
 		expect(text).toContain("https://example.com/chip");
 	});
 
