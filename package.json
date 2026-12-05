@@ -8,7 +8,7 @@
 		"typecheck": "bun run types && tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
 		"check": "bun run typecheck && bun test",
 		"migrate": "wrangler d1 migrations apply DB --remote",
-		"deploy": "bun run check && wrangler deploy"
+		"deploy": "bun run check && bun run migrate && wrangler deploy"
 	},
 	"devDependencies": {
 		"@types/bun": "^1.4.5",
