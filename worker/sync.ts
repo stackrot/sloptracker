@@ -1,10 +1,11 @@
-import { LISTED, type Listed } from "./companies";
+import { LISTED, SYMBOLS, type Listed } from "./companies";
 import { FEEDS, parseFeed, type Feed } from "./feeds";
 
 const FINNHUB = "https://finnhub.io/api/v1";
 const USER_AGENT = "sloptracker (+https://slop.stackrot.dev)";
 const MINUTE = 60 * 1000;
-const NEWS_MAX_AGE = 90 * 24 * 60 * MINUTE;
+const DAY = 24 * 60 * MINUTE;
+const NEWS_MAX_AGE = 90 * DAY;
 // The Workers Free plan allows 10 ms of CPU per cron run, so each run
 // handles one company and one feed and makes a single D1 call. With the
 // cron in wrangler.jsonc firing every 2 minutes, each company is repriced
@@ -22,6 +23,11 @@ interface Quote {
 
 interface Profile {
 	shareOutstanding?: number;
+}
+
+interface Priced {
+	quotedAt: number;
+	statements: D1PreparedStatement[];
 }
 
 async function get(url: string, headers: Record<string, string> = {})
@@ -68,7 +74,7 @@ async function shares(env: Env, company: Listed): Promise<number | null>
 // A failed profile keeps the stored share count, so only the quote has to
 // succeed for the company to be repriced.
 async function price(env: Env, company: Listed, now: number)
-	: Promise<D1PreparedStatement[]>
+	: Promise<Priced>
 {
 	const [quote, count] = await Promise.all([
 		finnhub<Quote>(env, "quote", company.symbol),
@@ -77,7 +83,8 @@ async function price(env: Env, company: Listed, now: number)
 	if (!quote.c || !quote.t)
 		throw new Error("empty quote");
 
-	return [
+	const quotedAt = quote.t * 1000;
+	const statements = [
 		env.DB.prepare(
 			`INSERT INTO quotes
 				(symbol, price, prev_close, quoted_at, shares, shares_at)
@@ -87,13 +94,32 @@ async function price(env: Env, company: Listed, now: number)
 				quoted_at = excluded.quoted_at,
 				shares = coalesce(excluded.shares, shares),
 				shares_at = coalesce(excluded.shares_at, shares_at)`,
-		).bind(company.symbol, quote.c, quote.pc, quote.t * 1000, count, now),
+		).bind(company.symbol, quote.c, quote.pc, quotedAt, count, now),
 		env.DB.prepare(
 			`INSERT OR REPLACE INTO history (day, symbol, market_cap)
 			SELECT date(quoted_at / 1000, 'unixepoch'), symbol, price * shares
 			FROM quotes WHERE symbol = ?1 AND shares IS NOT NULL`,
 		).bind(company.symbol),
 	];
+	return { quotedAt, statements };
+}
+
+// Sums the combined market cap of every day from the one since falls on.
+// Only days on which every listed company has a value get a total, and a
+// total that has not changed is not written again.
+function totals(env: Env, since: number): D1PreparedStatement
+{
+	return env.DB.prepare(
+		`INSERT INTO totals (day, total, listed)
+		SELECT day, SUM(market_cap), ?1 FROM history
+		WHERE day >= date(?2 / 1000, 'unixepoch')
+			AND symbol IN (SELECT value FROM json_each(?1))
+		GROUP BY day HAVING COUNT(*) = json_array_length(?1)
+		ON CONFLICT (day) DO UPDATE SET total = excluded.total,
+			listed = excluded.listed
+		WHERE total IS NOT excluded.total
+			OR listed IS NOT excluded.listed`,
+	).bind(SYMBOLS, since);
 }
 
 async function news(env: Env, feed: Feed, now: number)
@@ -131,10 +157,18 @@ export async function sync(env: Env, scheduledTime: number): Promise<void>
 	]);
 
 	const statements: D1PreparedStatement[] = [];
-	if (priced.status === "fulfilled")
-		statements.push(...priced.value);
-	else
+	// A new quote only changes the total of its own day. The first run of
+	// each cycle sums the whole year again, with or without a quote, so
+	// that the totals catch up after the list of companies changes.
+	let since = company === LISTED[0] ? now - 366 * DAY : undefined;
+	if (priced.status === "fulfilled") {
+		statements.push(...priced.value.statements);
+		since ??= priced.value.quotedAt;
+	} else {
 		console.error(`quote ${company.symbol}: ${priced.reason}`);
+	}
+	if (since !== undefined)
+		statements.push(totals(env, since));
 	if (fetched.status === "fulfilled")
 		statements.push(...fetched.value);
 	else

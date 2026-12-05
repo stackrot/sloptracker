@@ -10,7 +10,7 @@ Private companies show their last reported valuation, kept by hand in `worker/co
 
 News comes from the RSS feeds of BBC, The Guardian, Financial Times, Bloomberg, WSJ, CNBC, New York Times, Ars Technica, The Verge, TechCrunch, MIT Technology Review, Wired and 404 Media. Stories that don't mention a tracked company are dropped, and the rest are kept for 90 days. Only items published in the last 6 hours are parsed, since earlier fetches stored the older ones.
 
-The combined market cap chart only plots days when every listed company has a value, so adding a company starts its history fresh.
+The combined market cap chart only plots days when every listed company has a value, so adding a company starts its history fresh. The cron keeps each day's total in the `totals` table and sums the whole year again once per pricing cycle, so after the listed companies change the chart catches up within about 34 minutes.
 
 ## Endpoints
 

@@ -130,6 +130,12 @@ export const LISTED: Listed[] = [
 	},
 ];
 
+// The listed symbols as a JSON array: the companies a day's combined market
+// cap is summed over, and what each stored total records it was summed for.
+// Sorted, so that reordering LISTED leaves the stored totals valid.
+export const SYMBOLS = JSON.stringify(
+	LISTED.map((company) => company.symbol).sort());
+
 // Last reported valuations, updated by hand when a round closes.
 export const PRIVATE: Private[] = [
 	{

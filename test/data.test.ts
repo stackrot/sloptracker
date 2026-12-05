@@ -212,4 +212,38 @@ describe("history", () => {
 		expect(await history(env))
 			.toEqual([{ day: day(FIRST), total: combined(FIRST) }]);
 	});
+
+	test("sums the year again at the start of each cycle", async () => {
+		await cycle();
+		quote = { ...quote, t: SECOND / 1000 };
+		await cycle(LISTED.length);
+		// As if the first day had been summed for another list of companies.
+		db.query("UPDATE totals SET listed = '[]', total = 1 WHERE day = ?1")
+			.run(day(FIRST));
+
+		await run(2 * LISTED.length + 1);
+		expect((await history(env)).map((point) => point.day))
+			.toEqual([day(SECOND)]);
+
+		await run(2 * LISTED.length);
+		expect(await history(env)).toEqual([
+			{ day: day(FIRST), total: combined(FIRST) },
+			{ day: day(SECOND), total: combined(SECOND) },
+		]);
+	});
+
+	test("only writes a total when it changes", async () => {
+		await cycle();
+		db.exec(`CREATE TEMP TABLE rewrites (day TEXT);
+			CREATE TEMP TRIGGER rewrite AFTER UPDATE ON totals
+			BEGIN INSERT INTO rewrites VALUES (new.day); END`);
+		const rewrites = () => db.query("SELECT day FROM rewrites").all();
+
+		await cycle(LISTED.length);
+		expect(rewrites()).toEqual([]);
+
+		quote = { ...quote, c: 120 };
+		await run(2 * LISTED.length + 1);
+		expect(rewrites()).toEqual([{ day: day(FIRST) }]);
+	});
 });

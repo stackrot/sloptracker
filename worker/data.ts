@@ -1,4 +1,4 @@
-import { COMPANIES, LISTED, type Listed } from "./companies";
+import { COMPANIES, LISTED, SYMBOLS, type Listed } from "./companies";
 
 export interface Board {
 	company: Listed;
@@ -59,18 +59,16 @@ export async function board(env: Env): Promise<Board[]>
 	return rows.sort((a, b) => b.marketCap - a.marketCap);
 }
 
-// Totals only count days on which every listed company has a value, so a
-// missed quote or a newly added company never shows up as a crash. D1 sums
-// the days, so the Worker reads at most one row per day.
+// The cron stores a total only for days on which every listed company has a
+// value, so a missed quote or a newly added company never shows up as a
+// crash. Totals summed for an earlier list of companies are left out until
+// the cron has summed them again.
 export async function history(env: Env): Promise<Point[]>
 {
-	const symbols = LISTED.map((company) => company.symbol);
 	const { results } = await env.DB.prepare(
-		`SELECT day, SUM(market_cap) AS total FROM history
-		WHERE day >= date('now', '-1 year')
-			AND symbol IN (SELECT value FROM json_each(?1))
-		GROUP BY day HAVING COUNT(*) = ?2 ORDER BY day`,
-	).bind(JSON.stringify(symbols), symbols.length).all<Point>();
+		`SELECT day, total FROM totals
+		WHERE day >= date('now', '-1 year') AND listed = ?1 ORDER BY day`,
+	).bind(SYMBOLS).all<Point>();
 	return results;
 }
 
