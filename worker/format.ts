@@ -12,13 +12,17 @@ export function escape(text: string): string
 		.replace(/"/g, "&quot;");
 }
 
+/*
+ * Each unit starts where the one below would round up to 1000, so a value
+ * just under $1T reads $1.00T rather than $1000B.
+ */
 export function money(value: number): string
 {
-	if (value >= 1e12)
+	if (value >= 999.5e9)
 		return `$${(value / 1e12).toFixed(2)}T`;
 	if (value >= 1e11)
 		return `$${(value / 1e9).toFixed(0)}B`;
-	if (value >= 1e9)
+	if (value >= 999.5e6)
 		return `$${(value / 1e9).toFixed(1).replace(/\.0$/, "")}B`;
 	return `$${(value / 1e6).toFixed(0)}M`;
 }
