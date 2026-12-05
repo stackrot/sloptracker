@@ -32,7 +32,11 @@ curl localhost:8787/cdn-cgi/handler/scheduled   # run one sync
 bun run check                                   # types and tests
 ```
 
-Each sync handles one company, so a fresh database needs 17 runs (about 34 minutes) before every company has a market cap.
+Each sync handles one company, so a fresh database needs 17 runs (about 34 minutes) before every company has a market cap. `?time=` picks which run it is, so this prices them all straight away:
+
+```bash
+for i in $(seq 0 16); do curl "localhost:8787/cdn-cgi/handler/scheduled?time=$((i * 120000))"; done
+```
 
 ## Changing companies
 
@@ -49,7 +53,7 @@ Pushing to `main` runs `.github/workflows/deploy.yml`, which checks the Worker, 
 | `CLOUDFLARE_API_TOKEN` | GitHub Actions | `sloptracker-ci` account token: Workers Scripts and D1 write, plus Workers Routes write and Zone read on `stackrot.dev` |
 | `FINNHUB_API_KEY` | Worker (`wrangler secret put`) | Finnhub free-tier key |
 
-`styles.css` and `site.js` are served as immutable. Their `?v=` references in `worker/render.ts` and `public/404.html` must match the first 8 hex digits of the file's SHA-256, and `bun test` fails with the expected value when they don't.
+`styles.css`, `site.js` and `noise.svg` are served as immutable. Their `?v=` references in `worker/render.ts` and `public/404.html`, and the one to `noise.svg` in `styles.css`, must match the first 8 hex digits of the file's SHA-256, and `bun test` fails with the expected value when they don't.
 
 The look comes from [stackrot.dev](https://stackrot.dev).
 
