@@ -3,6 +3,19 @@ name: Deploy
 on:
   push:
     branches: [main]
+    # None of these is checked or deployed, so a push of only these
+    # starts nothing. The README stays in: a test reads it.
+    paths-ignore:
+      - CONTRIBUTING.md
+      - .github/pull_request_template.md
+      - .gitignore
+      - .github/ISSUE_TEMPLATE/**
+      - .github/dependabot.yml
+      - .github/workflows/claude-review.yml
+      - .github/workflows/claude.yml
+      - .github/workflows/notify.yml
+      - .github/workflows/pr-policy.yml
+      - .github/workflows/ci.yml
 
 concurrency:
   group: production

@@ -70,7 +70,8 @@ bun run check                                   # wrangler types, tsc, bun test
 ```
 
 `deploy.yml` runs `bun install --frozen-lockfile` and `bun run check` on
-every push to `main`, then applies the D1 migrations and deploys. `ci.yml`
+every push to `main` that changes more than the guide or the GitHub
+templates, then applies the D1 migrations and deploys. `ci.yml`
 runs the same two steps on every pull request, without migrating or
 deploying.
 
