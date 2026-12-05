@@ -56,6 +56,17 @@ function unlisted(): string[]
 	];
 }
 
+function meta(item: Item): string
+{
+	const names = item.companies
+		.map((id) => NAMES.get(id))
+		.filter(Boolean)
+		.join(", ");
+	return [`${stamp(item.publishedAt)} utc`, item.source, names]
+		.filter(Boolean)
+		.join(" · ");
+}
+
 function stories(news: Item[]): string[]
 {
 	return [
@@ -63,8 +74,7 @@ function stories(news: Item[]): string[]
 		"news",
 		"",
 		...news.flatMap((item) => [
-			`${stamp(item.publishedAt)} utc · ${item.source} · ` +
-				item.companies.map((id) => NAMES.get(id)).join(", "),
+			meta(item),
 			`  ${item.title}`,
 			`  ${item.url}`,
 		]),

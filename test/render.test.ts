@@ -87,6 +87,15 @@ describe("render", () => {
 		expect(text).toContain("01  Nvidia          NVDA        $4.82T    -3.17%");
 		expect(text).toContain("5 nov 09:05 utc · Example · Nvidia");
 	});
+
+	test("leaves removed companies out of plain-text stories", () => {
+		const tagged = (companies: string[]) => ({ ...news[0], companies });
+		const text = renderText(board,
+			[tagged(["nvidia", "removed"]), tagged(["removed"])]);
+
+		expect(text).toContain("5 nov 09:05 utc · Example · Nvidia\n");
+		expect(text).toContain("5 nov 09:05 utc · Example\n");
+	});
 });
 
 describe("routing", () => {
