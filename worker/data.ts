@@ -21,6 +21,12 @@ export interface Item {
 	companies: string[];
 }
 
+export interface PageData {
+	board: Board[];
+	history: Point[];
+	news: Item[];
+}
+
 interface QuoteRow {
 	symbol: string;
 	price: number | null;
@@ -37,10 +43,13 @@ interface NewsRow {
 	companies: string;
 }
 
-export async function board(env: Env): Promise<Board[]>
+function quotesQuery(env: Env): D1PreparedStatement
 {
-	const { results } = await env.DB
-		.prepare("SELECT * FROM quotes").all<QuoteRow>();
+	return env.DB.prepare("SELECT * FROM quotes");
+}
+
+function toBoard(results: QuoteRow[]): Board[]
+{
 	const quotes = new Map(results.map((row) => [row.symbol, row]));
 
 	const rows: Board[] = [];
@@ -63,28 +72,25 @@ export async function board(env: Env): Promise<Board[]>
 // value, so a missed quote or a newly added company never shows up as a
 // crash. Totals summed for an earlier list of companies are left out until
 // the cron has summed them again.
-export async function history(env: Env): Promise<Point[]>
+function historyQuery(env: Env): D1PreparedStatement
 {
-	const { results } = await env.DB.prepare(
+	return env.DB.prepare(
 		`SELECT day, total FROM totals
 		WHERE day >= date('now', '-1 year') AND listed = ?1 ORDER BY day`,
-	).bind(SYMBOLS).all<Point>();
-	return results;
+	).bind(SYMBOLS);
 }
 
-export function isCompany(id: string | null): id is string
+function newsQuery(env: Env, company: string | undefined, limit: number)
+	: D1PreparedStatement
 {
-	return !!id && COMPANIES.some((company) => company.id === id);
-}
-
-export async function news(env: Env, company?: string, limit = 60)
-	: Promise<Item[]>
-{
-	const { results } = await env.DB.prepare(
+	return env.DB.prepare(
 		`SELECT * FROM news WHERE companies LIKE ?1
 		ORDER BY published_at DESC LIMIT ?2`,
-	).bind(company ? `%,${company},%` : "%", limit).all<NewsRow>();
+	).bind(company ? `%,${company},%` : "%", limit);
+}
 
+function toItems(results: NewsRow[]): Item[]
+{
 	return results.map((row) => ({
 		url: row.url,
 		title: row.title,
@@ -92,4 +98,39 @@ export async function news(env: Env, company?: string, limit = 60)
 		publishedAt: row.published_at,
 		companies: row.companies.split(",").filter(Boolean),
 	}));
+}
+
+export function isCompany(id: string | null): id is string
+{
+	return !!id && COMPANIES.some((company) => company.id === id);
+}
+
+export async function board(env: Env): Promise<Board[]>
+{
+	const { results } = await quotesQuery(env).all<QuoteRow>();
+	return toBoard(results);
+}
+
+export async function news(env: Env, company: string | undefined,
+	limit: number): Promise<Item[]>
+{
+	const { results } = await newsQuery(env, company, limit).all<NewsRow>();
+	return toItems(results);
+}
+
+// Everything a page shows, read in one round trip to D1. The plain-text
+// page has no chart, so it asks for no history.
+export async function pageData(env: Env, company: string | undefined,
+	stories: number, chart: boolean): Promise<PageData>
+{
+	const statements = [quotesQuery(env), newsQuery(env, company, stories)];
+	if (chart)
+		statements.push(historyQuery(env));
+	// A batch has one result type, but each statement here has its own.
+	const results = await env.DB.batch(statements);
+	return {
+		board: toBoard(results[0].results as QuoteRow[]),
+		news: toItems(results[1].results as NewsRow[]),
+		history: chart ? results[2].results as Point[] : [],
+	};
 }

@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test }
 	from "bun:test";
 import type { Database } from "bun:sqlite";
 import { LISTED } from "../worker/companies";
-import { board, history, news } from "../worker/data";
+import { board, pageData, news as stories } from "../worker/data";
 import { FEEDS } from "../worker/feeds";
+import worker from "../worker/index";
 import { sync } from "../worker/sync";
-import { memoryDb } from "./d1";
+import { MemoryDb } from "./d1";
 
 const DAY = 24 * 60 * 60 * 1000;
 // Quote times on two consecutive days of last week, which keeps them inside
@@ -15,6 +16,7 @@ const SECOND = FIRST + DAY;
 const SYMBOLS = new Set(LISTED.map((company) => company.symbol));
 
 const realFetch = globalThis.fetch;
+let memory: MemoryDb;
 let db: Database;
 let env: Env;
 // What the stubbed Finnhub and feeds return.
@@ -47,6 +49,22 @@ async function cycle(from = 0, count = LISTED.length): Promise<void>
 		await run(slot);
 }
 
+async function history(): Promise<Array<{ day: string; total: number }>>
+{
+	return (await pageData(env, undefined, 60, true)).history;
+}
+
+function news(company?: string, limit = 60): ReturnType<typeof stories>
+{
+	return stories(env, company, limit);
+}
+
+function get(path: string, agent: string): Promise<Response>
+{
+	return worker.fetch(new Request(`https://slop.stackrot.dev${path}`,
+		{ headers: { "user-agent": agent } }), env);
+}
+
 // The day's combined market cap, summed here from the per-company rows.
 function combined(ms: number): number
 {
@@ -57,7 +75,7 @@ function combined(ms: number): number
 }
 
 beforeEach(() => {
-	const memory = memoryDb();
+	memory = new MemoryDb();
 	db = memory.db;
 	env = { DB: memory.DB, FINNHUB_API_KEY: "test" } as Env;
 	quote = { c: 100, pc: 80, t: FIRST / 1000 };
@@ -117,7 +135,7 @@ describe("sync", () => {
 		await run(0);
 
 		expect(await board(env)).toEqual([]);
-		expect(await history(env)).toEqual([]);
+		expect(await history()).toEqual([]);
 		expect(console.error).toHaveBeenCalledWith(
 			`quote ${LISTED[0].symbol}: Error: empty quote`);
 	});
@@ -135,9 +153,9 @@ describe("sync", () => {
 			publishedAt: Math.floor(at / 1000) * 1000,
 			companies: ["nvidia", "openai"],
 		};
-		expect(await news(env)).toEqual([stored]);
-		expect(await news(env, "openai")).toEqual([stored]);
-		expect(await news(env, "meta")).toEqual([]);
+		expect(await news()).toEqual([stored]);
+		expect(await news("openai")).toEqual([stored]);
+		expect(await news("meta")).toEqual([]);
 	});
 
 	test("drops stories older than the retention window", async () => {
@@ -147,7 +165,7 @@ describe("sync", () => {
 			.run(Date.now() - 91 * DAY, Date.now() - 89 * DAY);
 		await run(0);
 
-		expect((await news(env)).map((item) => item.title)).toEqual(["New"]);
+		expect((await news()).map((item) => item.title)).toEqual(["New"]);
 	});
 });
 
@@ -160,7 +178,7 @@ describe("news", () => {
 		insert.run("https://example.com/3", "Three", 2000, ",meta,");
 
 		const titles = async (company?: string, limit?: number) =>
-			(await news(env, company, limit)).map((item) => item.title);
+			(await news(company, limit)).map((item) => item.title);
 		expect(await titles()).toEqual(["Two", "Three", "One"]);
 		expect(await titles("nvidia")).toEqual(["Two", "One"]);
 		expect(await titles(undefined, 2)).toEqual(["Two", "Three"]);
@@ -170,20 +188,20 @@ describe("news", () => {
 describe("history", () => {
 	test("charts a day once every listed company has a value", async () => {
 		await cycle(0, LISTED.length - 1);
-		expect(await history(env)).toEqual([]);
+		expect(await history()).toEqual([]);
 
 		await run(LISTED.length - 1);
-		expect(await history(env))
+		expect(await history())
 			.toEqual([{ day: day(FIRST), total: combined(FIRST) }]);
 	});
 
 	test("follows the latest quote of the day", async () => {
 		await cycle();
-		const [before] = await history(env);
+		const [before] = await history();
 		quote = { ...quote, c: 120 };
 		await run(LISTED.length + 1);
 
-		const [after] = await history(env);
+		const [after] = await history();
 		expect(after.total).toBe(combined(FIRST));
 		expect(after.total - before.total).toBe(20 * 10e6);
 	});
@@ -193,11 +211,11 @@ describe("history", () => {
 		quote = { ...quote, t: SECOND / 1000 };
 		await cycle(LISTED.length, 3);
 
-		expect((await history(env)).map((point) => point.day))
+		expect((await history()).map((point) => point.day))
 			.toEqual([day(FIRST)]);
 
 		await cycle(LISTED.length + 3, LISTED.length - 3);
-		expect(await history(env)).toEqual([
+		expect(await history()).toEqual([
 			{ day: day(FIRST), total: combined(FIRST) },
 			{ day: day(SECOND), total: combined(SECOND) },
 		]);
@@ -209,7 +227,7 @@ describe("history", () => {
 			.run(day(FIRST));
 		await cycle(LISTED.length);
 
-		expect(await history(env))
+		expect(await history())
 			.toEqual([{ day: day(FIRST), total: combined(FIRST) }]);
 	});
 
@@ -222,11 +240,11 @@ describe("history", () => {
 			.run(day(FIRST));
 
 		await run(2 * LISTED.length + 1);
-		expect((await history(env)).map((point) => point.day))
+		expect((await history()).map((point) => point.day))
 			.toEqual([day(SECOND)]);
 
 		await run(2 * LISTED.length);
-		expect(await history(env)).toEqual([
+		expect(await history()).toEqual([
 			{ day: day(FIRST), total: combined(FIRST) },
 			{ day: day(SECOND), total: combined(SECOND) },
 		]);
@@ -245,5 +263,49 @@ describe("history", () => {
 		quote = { ...quote, c: 120 };
 		await run(2 * LISTED.length + 1);
 		expect(rewrites()).toEqual([{ day: day(FIRST) }]);
+	});
+});
+
+describe("pages", () => {
+	beforeEach(async () => {
+		feed = rss("Nvidia ships a chip", "https://example.com/chip",
+			Date.now() - 60_000);
+		await cycle();
+		quote = { ...quote, t: SECOND / 1000 };
+		await cycle(LISTED.length);
+		memory.trips.length = 0;
+	});
+
+	test("reads the HTML page in one round trip", async () => {
+		const html = await (await get("/", "Mozilla/5.0")).text();
+
+		expect(memory.trips).toHaveLength(1);
+		expect(memory.trips[0]).toHaveLength(3);
+		expect(html).toContain("<polyline");
+		expect(html).toContain("$16.2B");
+		expect(html).toContain("Nvidia ships a chip");
+	});
+
+	test("reads no chart history for the plain-text page", async () => {
+		const text = await (await get("/", "curl/8.5.0")).text();
+
+		expect(memory.trips).toHaveLength(1);
+		expect(memory.trips[0]).toHaveLength(2);
+		expect(memory.trips[0].join()).not.toContain("totals");
+		expect(text).toContain("combined                    $16.2B");
+		expect(text).toContain("https://example.com/chip");
+	});
+
+	test("lists fewer stories on the plain-text page", async () => {
+		const insert = db.query(
+			"INSERT INTO news VALUES (?1, 'Story', 'Example', ?2, ',meta,')");
+		for (let i = 0; i < 70; i++)
+			insert.run(`https://example.com/meta/${i}`, Date.now() - i);
+
+		const count = async (agent: string) =>
+			(await (await get("/?c=meta", agent)).text())
+				.split("https://example.com/meta/").length - 1;
+		expect(await count("Mozilla/5.0")).toBe(60);
+		expect(await count("curl/8.5.0")).toBe(20);
 	});
 });

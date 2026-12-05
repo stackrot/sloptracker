@@ -1,5 +1,5 @@
 import { PRIVATE } from "./companies";
-import { board, history, isCompany, news } from "./data";
+import { board, isCompany, news, pageData } from "./data";
 import { renderPage, renderSitemap } from "./render";
 import { sync } from "./sync";
 import { renderText } from "./text";
@@ -13,6 +13,9 @@ const SECURITY_HEADERS = {
 } as const;
 
 const CACHE = "public, max-age=60";
+
+// How many stories each kind of response lists.
+const STORIES = { html: 60, text: 20, json: 100 } as const;
 
 function isCli(ua: string | null): boolean
 {
@@ -78,7 +81,7 @@ async function companies(env: Env): Promise<Response>
 
 async function stories(env: Env, company?: string): Promise<Response>
 {
-	const items = await news(env, company, 100);
+	const items = await news(env, company, STORIES.json);
 	return json({
 		items: items.map((item) => ({
 			title: item.title,
@@ -118,14 +121,9 @@ function sitemap(): Response
 async function home(request: Request, env: Env, company?: string)
 	: Promise<Response>
 {
-	const [rows, points, items] = await Promise.all([
-		board(env),
-		history(env),
-		news(env, company),
-	]);
-
-	if (isCli(request.headers.get("user-agent")))
-		return new Response(renderText(rows, items.slice(0, 20)), {
+	if (isCli(request.headers.get("user-agent"))) {
+		const data = await pageData(env, company, STORIES.text, false);
+		return new Response(renderText(data.board, data.news), {
 			headers: {
 				...SECURITY_HEADERS,
 				"cache-control": CACHE,
@@ -133,10 +131,10 @@ async function home(request: Request, env: Env, company?: string)
 				vary: "user-agent",
 			},
 		});
+	}
 
-	const html = renderPage({ board: rows, history: points, news: items,
-		company });
-	return new Response(html, {
+	const data = await pageData(env, company, STORIES.html, true);
+	return new Response(renderPage({ ...data, company }), {
 		headers: {
 			...SECURITY_HEADERS,
 			"cache-control": CACHE,
