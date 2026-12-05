@@ -21,6 +21,8 @@ curl https://slop.stackrot.dev/api/news?c=nvidia  # c is any company id
 curl https://slop.stackrot.dev/api/status         # deployed version, last quote and story
 ```
 
+In `/api/status`, `priced_at` is the time of the newest quote's last trade, so it stands still while the market is closed. `oldest_quote` is when the cron last priced the listed company that has waited longest for it. It's about 34 minutes old at most whatever the market is doing, and 68 after one failed quote, so an uptime check can alert when it falls further behind. It's `null` while any listed company has no market cap, which such a check should treat as stale.
+
 ## Local dev
 
 ```bash

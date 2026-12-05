@@ -1,5 +1,5 @@
 import { PRIVATE } from "./companies";
-import { board, isCompany, news, pageData } from "./data";
+import { board, freshness, isCompany, news, pageData } from "./data";
 import { renderPage, renderSitemap } from "./render";
 import { sync } from "./sync";
 import { renderText } from "./text";
@@ -95,15 +95,13 @@ async function stories(env: Env, company?: string): Promise<Response>
 
 async function status(env: Env): Promise<Response>
 {
-	const row = await env.DB.prepare(
-		`SELECT (SELECT MAX(quoted_at) FROM quotes) AS priced,
-		(SELECT MAX(published_at) FROM news) AS story`,
-	).first<{ priced: number | null; story: number | null }>();
-	const iso = (ms?: number | null) => ms ? new Date(ms).toISOString() : null;
+	const fresh = await freshness(env);
+	const iso = (ms: number | null) => ms ? new Date(ms).toISOString() : null;
 	return json({
 		version: env.CF_VERSION_METADATA.tag || env.CF_VERSION_METADATA.id,
-		priced_at: iso(row?.priced),
-		latest_story: iso(row?.story),
+		priced_at: iso(fresh.pricedAt),
+		oldest_quote: iso(fresh.oldestQuote),
+		latest_story: iso(fresh.latestStory),
 	});
 }
 

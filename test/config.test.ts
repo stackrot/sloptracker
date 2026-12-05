@@ -28,6 +28,8 @@ describe("cron", () => {
 		expect(readme).toContain(
 			`needs ${LISTED.length} runs (about ${cycle} minutes)`);
 		expect(readme).toContain(`within about ${cycle} minutes`);
+		expect(readme).toContain(`about ${cycle} minutes old at most`);
+		expect(readme).toContain(`and ${2 * cycle} after one failed quote`);
 		expect(readme).toContain(`seq 0 ${LISTED.length - 1}); do curl ` +
 			`"localhost:8787/cdn-cgi/handler/scheduled?time=$((i * ${RUN_INTERVAL}))"`);
 		for (const feed of FEEDS)

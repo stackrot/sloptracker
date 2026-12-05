@@ -27,6 +27,15 @@ export interface PageData {
 	news: Item[];
 }
 
+export interface Freshness {
+	// The time of the newest quote's last trade.
+	pricedAt: number | null;
+	// When the cron last priced the listed company that has waited longest
+	// for it, or null while any of them has no market cap yet.
+	oldestQuote: number | null;
+	latestStory: number | null;
+}
+
 interface QuoteRow {
 	symbol: string;
 	price: number | null;
@@ -116,6 +125,24 @@ export async function news(env: Env, company: string | undefined,
 {
 	const { results } = await newsQuery(env, company, limit).all<NewsRow>();
 	return toItems(results);
+}
+
+// The time of the last trade stands still while the market is closed, so
+// only the time the cron stored a quote can show that one company has
+// stopped being priced. A company without a share count has no market cap
+// and is missing from the board, so it counts as not priced.
+export async function freshness(env: Env): Promise<Freshness>
+{
+	const row = await env.DB.prepare(
+		`SELECT (SELECT MAX(quoted_at) FROM quotes) AS pricedAt,
+		(SELECT iif(COUNT(fetched_at) = json_array_length(?1),
+				MIN(fetched_at), NULL)
+			FROM quotes
+			WHERE symbol IN (SELECT value FROM json_each(?1))
+				AND shares IS NOT NULL) AS oldestQuote,
+		(SELECT MAX(published_at) FROM news) AS latestStory`,
+	).bind(SYMBOLS).first<Freshness>();
+	return row ?? { pricedAt: null, oldestQuote: null, latestStory: null };
 }
 
 // Everything a page shows, read in one round trip to D1. The plain-text

@@ -78,7 +78,11 @@ function combined(ms: number): number
 beforeEach(() => {
 	memory = new MemoryDb();
 	db = memory.db;
-	env = { DB: memory.DB, FINNHUB_API_KEY: "test" } as Env;
+	env = {
+		DB: memory.DB,
+		FINNHUB_API_KEY: "test",
+		CF_VERSION_METADATA: { id: "v1" },
+	} as Env;
 	quote = { c: 100, pc: 80, t: FIRST / 1000 };
 	profile = { shareOutstanding: 10 };
 	feed = "<rss><channel></channel></rss>";
@@ -292,6 +296,68 @@ describe("history", () => {
 		quote = { ...quote, c: 120 };
 		await run(2 * LISTED.length + 1);
 		expect(rewrites()).toEqual([{ day: day(FIRST) }]);
+	});
+});
+
+describe("status", () => {
+	const HOUR = 60 * 60 * 1000;
+	const start = Date.now();
+
+	async function status(): Promise<Record<string, string | null>>
+	{
+		return (await get("/api/status", "Uptime-Kuma/2.5.13")).json();
+	}
+
+	test("has no oldest quote until every company is priced", async () => {
+		await cycle(0, LISTED.length - 1);
+		expect((await status()).oldest_quote).toBeNull();
+
+		await run(LISTED.length - 1);
+		expect((await status()).oldest_quote).not.toBeNull();
+	});
+
+	test("has no oldest quote while a company has no share count",
+		async () => {
+			profile = {};
+			await run(0);
+			profile = { shareOutstanding: 10 };
+			await cycle(1, LISTED.length - 1);
+			expect((await status()).oldest_quote).toBeNull();
+
+			await run(LISTED.length);
+			expect((await status()).oldest_quote).not.toBeNull();
+		});
+
+	test("shows when one company has stopped being priced", async () => {
+		spyOn(Date, "now").mockReturnValue(start);
+		await cycle();
+		// An hour on, the market is closed, so the quotes have not moved,
+		// and the profiles fail. Every company but the third is priced.
+		spyOn(Date, "now").mockReturnValue(start + HOUR);
+		profile = {};
+		await cycle(LISTED.length, 2);
+		await cycle(LISTED.length + 3, LISTED.length - 3);
+
+		expect(await status()).toEqual({
+			version: "v1",
+			priced_at: new Date(FIRST).toISOString(),
+			oldest_quote: new Date(start).toISOString(),
+			latest_story: null,
+		});
+
+		await run(LISTED.length + 2);
+		expect((await status()).oldest_quote)
+			.toBe(new Date(start + HOUR).toISOString());
+	});
+
+	test("ignores quotes left behind by a removed company", async () => {
+		spyOn(Date, "now").mockReturnValue(start);
+		db.query("INSERT INTO quotes (symbol, quoted_at, fetched_at, " +
+			"shares) VALUES ('GONE', 1, 1, 1)").run();
+		await cycle();
+
+		expect((await status()).oldest_quote)
+			.toBe(new Date(start).toISOString());
 	});
 });
 

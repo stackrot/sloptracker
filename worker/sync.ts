@@ -87,12 +87,13 @@ async function price(env: Env, company: Listed, now: number)
 	const quotedAt = quote.t * 1000;
 	const statements = [
 		env.DB.prepare(
-			`INSERT INTO quotes
-				(symbol, price, prev_close, quoted_at, shares, shares_at)
-			VALUES (?1, ?2, ?3, ?4, ?5, iif(?5 IS NULL, NULL, ?6))
+			`INSERT INTO quotes (symbol, price, prev_close, quoted_at,
+				fetched_at, shares, shares_at)
+			VALUES (?1, ?2, ?3, ?4, ?6, ?5, iif(?5 IS NULL, NULL, ?6))
 			ON CONFLICT (symbol) DO UPDATE SET price = excluded.price,
 				prev_close = excluded.prev_close,
 				quoted_at = excluded.quoted_at,
+				fetched_at = excluded.fetched_at,
 				shares = coalesce(excluded.shares, shares),
 				shares_at = coalesce(excluded.shares_at, shares_at)`,
 		).bind(company.symbol, quote.c, quote.pc, quotedAt, count, now),
