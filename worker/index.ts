@@ -151,6 +151,9 @@ async function route(request: Request, env: Env): Promise<Response>
 	const param = url.searchParams.get("c");
 	const company = isCompany(param) ? param : undefined;
 
+	// Only the paths under run_worker_first in wrangler.jsonc reach the
+	// Worker. The rest are served from public/ without running it, so a
+	// new route has to be listed there as well.
 	switch (url.pathname) {
 	case "/":
 		return home(request, env, company);

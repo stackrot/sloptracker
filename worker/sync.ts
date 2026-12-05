@@ -7,10 +7,11 @@ const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
 const NEWS_MAX_AGE = 90 * DAY;
 // The Workers Free plan allows 10 ms of CPU per cron run, so each run
-// handles one company and one feed and makes a single D1 call. With the
-// cron in wrangler.jsonc firing every 2 minutes, each company is repriced
-// about every 34 minutes and each feed is fetched every 26.
-const RUN_INTERVAL = 2 * MINUTE;
+// handles one company and one feed and makes a single D1 call. A company
+// is repriced once every LISTED.length runs and a feed is fetched once
+// every FEEDS.length. This has to match the cron in wrangler.jsonc, and
+// README.md gives the resulting times; test/config.test.ts checks both.
+export const RUN_INTERVAL = 2 * MINUTE;
 // Parsing is the expensive part. A story older than this when its feed is
 // fetched was stored by an earlier fetch, so it is skipped unparsed.
 const NEWS_WINDOW = 6 * 60 * MINUTE;

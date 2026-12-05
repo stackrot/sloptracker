@@ -1,0 +1,64 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { COMPANIES, LISTED, PRIVATE } from "../worker/companies";
+import { FEEDS } from "../worker/feeds";
+import { RUN_INTERVAL } from "../worker/sync";
+
+function file(path: string): string
+{
+	return readFileSync(`${import.meta.dir}/../${path}`, "utf8");
+}
+
+// The job rotation counts cron runs, so it has to know how often they fire.
+describe("cron", () => {
+	const minutes = RUN_INTERVAL / 60_000;
+
+	test("fires as often as the job rotation expects", () => {
+		expect(file("wrangler.jsonc"))
+			.toContain(`"crons": ["*/${minutes} * * * *"]`);
+	});
+
+	test("matches the times and feeds in the README", () => {
+		const readme = file("README.md");
+		const cycle = LISTED.length * minutes;
+
+		expect(readme).toContain(`runs every ${minutes} minutes`);
+		expect(readme).toContain(`repriced about every ${cycle} minutes`);
+		expect(readme).toContain(`fetched every ${FEEDS.length * minutes}.`);
+		expect(readme).toContain(
+			`needs ${LISTED.length} runs (about ${cycle} minutes)`);
+		expect(readme).toContain(`within about ${cycle} minutes`);
+		for (const feed of FEEDS)
+			expect(readme).toContain(feed.source);
+	});
+});
+
+// Ids go into URLs, the sitemap and a LIKE pattern as they are, and dates
+// are printed without being parsed.
+describe("companies", () => {
+	test("have unique ids that are safe in a URL and a LIKE pattern", () => {
+		const ids = COMPANIES.map((company) => company.id);
+
+		expect(new Set(ids).size).toBe(ids.length);
+		for (const id of ids)
+			expect(id).toMatch(/^[a-z0-9-]+$/);
+	});
+
+	test("have unique tickers", () => {
+		const symbols = LISTED.map((company) => company.symbol);
+
+		expect(new Set(symbols).size).toBe(symbols.length);
+		for (const symbol of symbols)
+			expect(symbol).toMatch(/^[A-Z.]+$/);
+	});
+
+	test("give each valuation a real date and a web source", () => {
+		for (const company of PRIVATE) {
+			expect(company.valuation).toBeGreaterThan(0);
+			expect(company.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+			expect(new Date(company.date).toISOString())
+				.toStartWith(company.date);
+			expect(company.source).toStartWith("https://");
+		}
+	});
+});

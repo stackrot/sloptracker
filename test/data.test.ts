@@ -5,7 +5,7 @@ import { LISTED } from "../worker/companies";
 import { board, pageData, news as stories } from "../worker/data";
 import { FEEDS } from "../worker/feeds";
 import worker from "../worker/index";
-import { sync } from "../worker/sync";
+import { RUN_INTERVAL, sync } from "../worker/sync";
 import { MemoryDb } from "./d1";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -39,7 +39,7 @@ function rss(title: string, link: string, at: number): string
 // each counted round its own list.
 function run(slot: number): Promise<void>
 {
-	return sync(env, slot * 2 * 60 * 1000);
+	return sync(env, slot * RUN_INTERVAL);
 }
 
 // A pricing cycle is one run per listed company.
