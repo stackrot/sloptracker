@@ -2,7 +2,7 @@
 
 Market caps, private valuations and news for the companies riding the AI boom. Live at <https://slop.stackrot.dev>.
 
-A Cloudflare Worker renders the page from a D1 database. A cron trigger runs every 2 minutes. Each run prices every listed company and fetches one news feed, so each feed is fetched every 26 minutes. A run can use more than the 10 ms of CPU the Workers Free plan allows, so this needs Workers Paid.
+A Cloudflare Worker renders the page from a D1 database. A cron trigger runs every 15 minutes. Each run prices every listed company and fetches half the news feeds, so each feed is fetched every 30 minutes. A run can use more than the 10 ms of CPU the Workers Free plan allows, so this needs Workers Paid.
 
 Listed companies are priced with Finnhub's `/quote`. Share counts come from `/stock/profile2`, for half the companies each run, and market cap is price times shares. A run makes 26 calls at most, and the free tier allows 60 a minute. For ADRs, `adrRatio` converts the home-listing share count Finnhub reports into ADR-equivalent shares.
 
@@ -23,7 +23,7 @@ curl "https://slop.stackrot.dev/feed.xml?c=nvidia" # the same news as RSS
 curl https://slop.stackrot.dev/api/status         # deployed version, last quote and story
 ```
 
-In `/api/status`, `priced_at` is the time of the newest quote's last trade, so it stands still while the market is closed. `oldest_quote` is when the cron last priced the listed company that has waited longest for it. It's about 2 minutes old at most whatever the market is doing, and 4 after one failed quote, so an uptime check can alert when it falls further behind. It's `null` while any listed company has no market cap, which such a check should treat as stale.
+In `/api/status`, `priced_at` is the time of the newest quote's last trade, so it stands still while the market is closed. `oldest_quote` is when the cron last priced the listed company that has waited longest for it. It's about 15 minutes old at most whatever the market is doing, and 30 after one failed quote, so an uptime check can alert when it falls further behind. It's `null` while any listed company has no market cap, which such a check should treat as stale.
 
 ## Local dev
 
@@ -39,7 +39,7 @@ bun run check                                   # types and tests
 Each sync refreshes half the share counts, so a fresh database needs 2 runs before every company has a market cap. `?time=` picks which run it is, so this prices them all straight away:
 
 ```bash
-for i in 0 1; do curl "localhost:8787/cdn-cgi/handler/scheduled?time=$((i * 120000))"; done
+for i in 0 1; do curl "localhost:8787/cdn-cgi/handler/scheduled?time=$((i * 900000))"; done
 ```
 
 ## Changing companies

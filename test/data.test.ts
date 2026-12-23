@@ -7,7 +7,7 @@ import { board, combined as change, pageData, news as stories }
 import { FEEDS } from "../worker/feeds";
 import { money } from "../worker/format";
 import worker from "../worker/index";
-import { RUN_INTERVAL, SHARE_GROUPS, sync, SWEEP_INTERVAL }
+import { FEED_GROUPS, RUN_INTERVAL, SHARE_GROUPS, sync, SWEEP_INTERVAL }
 	from "../worker/sync";
 import { MemoryDb } from "./d1";
 
@@ -44,13 +44,14 @@ function rss(title: string, link: string, at: number): string
 }
 
 // Runs the cron for one slot. Slot n refreshes share group n and fetches
-// feed n, each counted round its own list.
+// feed group n, each counted round its own groups.
 function run(slot: number): Promise<void>
 {
 	return sync(env, slot * RUN_INTERVAL);
 }
 
-// Enough runs to refresh every share count. From slot 1, none is a sweep.
+// Enough runs to refresh every share count. From slot 1, none is a sweep,
+// which the test below checks.
 async function priceAll(from = 1): Promise<void>
 {
 	for (let slot = from; slot < from + SHARE_GROUPS; slot++)
@@ -131,6 +132,10 @@ afterEach(() => {
 });
 
 describe("sync", () => {
+	test("leaves enough runs between sweeps to price everything", () => {
+		expect(SHARE_GROUPS).toBeLessThan(SWEEP);
+	});
+
 	test("prices every listed company", async () => {
 		await priceAll();
 
@@ -209,7 +214,7 @@ describe("sync", () => {
 		const at = Date.now() - 60_000;
 		feed = rss("Nvidia and OpenAI sign a deal", "https://example.com/a", at);
 		await run(0);
-		await run(FEEDS.length);
+		await run(FEED_GROUPS);
 
 		const stored = {
 			url: "https://example.com/a",
@@ -238,7 +243,7 @@ describe("sync", () => {
 		feed = rss("Nvidia ships", "https://example.com/a", at);
 		await run(0);
 		feed = rss("Nvidia ships", "https://example.com/a", at + 60_000);
-		await run(FEEDS.length);
+		await run(FEED_GROUPS);
 
 		expect(await news("nvidia")).toHaveLength(1);
 	});
@@ -315,7 +320,7 @@ describe("history", () => {
 			.toEqual([day(FIRST)]);
 
 		unquoted.clear();
-		await run(4);
+		await run(SWEEP + 1);
 		expect(await history()).toEqual([
 			{ day: day(FIRST), total: combined(FIRST) },
 			{ day: day(SECOND), total: combined(SECOND) },
@@ -357,11 +362,11 @@ describe("history", () => {
 		db.query("UPDATE totals SET listed = '[]' WHERE day = ?1")
 			.run(day(old));
 
-		await run(4);
+		await run(SWEEP + 1);
 		expect((await history()).map((point) => point.day))
 			.toEqual([day(FIRST)]);
 
-		await run(SWEEP);
+		await run(2 * SWEEP);
 		expect(await history()).toEqual([
 			{ day: day(old), total: combined(old) },
 			{ day: day(FIRST), total: combined(FIRST) },

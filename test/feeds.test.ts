@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { COMPANIES, LISTED, matchCompanies } from "../worker/companies";
 import { canonicalUrl, FEEDS, parseFeed } from "../worker/feeds";
-import { jobsFor, RUN_INTERVAL, SHARE_GROUPS } from "../worker/sync";
+import { FEED_GROUPS, jobsFor, RUN_INTERVAL, SHARE_GROUPS } from "../worker/sync";
 
 const RSS = `<?xml version="1.0"?>
 <rss version="2.0"><channel>
@@ -102,7 +102,8 @@ describe("job rotation", () => {
 		(_, i) => jobsFor(start + i * RUN_INTERVAL));
 
 	test("fetches every feed once per cycle", () => {
-		const feeds = runs(FEEDS.length).map((job) => job.feed.url);
+		const feeds = runs(FEED_GROUPS)
+			.flatMap((job) => job.feeds.map((feed) => feed.url));
 
 		expect(feeds.sort()).toEqual(FEEDS.map((feed) => feed.url).sort());
 	});

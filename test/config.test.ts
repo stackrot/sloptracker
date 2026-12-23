@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { COMPANIES, LISTED, PRIVATE, SYMBOLS } from "../worker/companies";
 import { FEEDS } from "../worker/feeds";
-import { RUN_INTERVAL, SHARE_GROUPS, SWEEP_INTERVAL } from "../worker/sync";
+import { FEED_GROUPS, NEWS_WINDOW, RUN_INTERVAL, SHARE_GROUPS, SWEEP_INTERVAL }
+	from "../worker/sync";
 
 function file(path: string): string
 {
@@ -34,7 +35,7 @@ describe("cron", () => {
 
 		expect(readme).toContain(`runs every ${minutes} minutes`);
 		expect(readme).toContain(
-			`fetched every ${FEEDS.length * minutes} minutes`);
+			`fetched every ${FEED_GROUPS * minutes} minutes`);
 		expect(readme).toContain(`needs ${SHARE_GROUPS} runs`);
 		expect(readme).toContain(
 			`the whole year again every ${SWEEP_INTERVAL / 60_000} minutes`);
@@ -46,8 +47,13 @@ describe("cron", () => {
 			expect(readme).toContain(feed.source);
 	});
 
-	// Two runs can start within a minute of each other, or a run alongside
-	// a local one, so each stays under half of the free tier's 60 calls.
+	// A story is only parsed while it is newer than NEWS_WINDOW.
+	test("survives several failed fetches of a feed", () => {
+		expect(5 * FEED_GROUPS * RUN_INTERVAL).toBeLessThan(NEWS_WINDOW);
+	});
+
+	// A local run can land in the same minute as the live one, so each
+	// stays under half of the free tier's 60 calls.
 	test("stays within Finnhub's rate limit", () => {
 		const calls = LISTED.length + Math.ceil(LISTED.length / SHARE_GROUPS);
 

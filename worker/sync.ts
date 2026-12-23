@@ -6,11 +6,13 @@ const USER_AGENT = "sloptracker (+https://slop.stackrot.dev)";
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
 const NEWS_MAX_AGE = 90 * DAY;
-// Every run prices every listed company. Feeds take turns, one a run, so
-// that no outlet is asked for its feed more than once every FEEDS.length
-// runs. This has to match the cron in wrangler.jsonc, and README.md gives
-// the resulting times; test/config.test.ts checks both.
-export const RUN_INTERVAL = 2 * MINUTE;
+// Every run prices every listed company. This has to match the cron in
+// wrangler.jsonc, and README.md gives the resulting times;
+// test/config.test.ts checks both.
+export const RUN_INTERVAL = 15 * MINUTE;
+// Each run fetches one group of the feeds. A feed's turn has to come round
+// well within NEWS_WINDOW, or a failed fetch would lose stories.
+export const FEED_GROUPS = 2;
 // Share counts change a few times a year, so each run refreshes one group
 // of them. Finnhub's free tier allows 60 calls a minute, and with two
 // groups a run stays under half of that.
@@ -19,7 +21,7 @@ export const SHARE_GROUPS = 2;
 export const SWEEP_INTERVAL = 60 * MINUTE;
 // Parsing is the expensive part. A story older than this when its feed is
 // fetched was stored by an earlier fetch, so it is skipped unparsed.
-const NEWS_WINDOW = 6 * 60 * MINUTE;
+export const NEWS_WINDOW = 6 * 60 * MINUTE;
 
 interface Quote {
 	c: number;
@@ -42,7 +44,7 @@ interface Priced {
 
 interface Jobs {
 	shares: Listed[];
-	feed: Feed;
+	feeds: Feed[];
 	sweep: boolean;
 }
 
@@ -74,7 +76,8 @@ export function jobsFor(time: number): Jobs
 	return {
 		shares: LISTED.filter((_, i) =>
 			i % SHARE_GROUPS === slot % SHARE_GROUPS),
-		feed: FEEDS[slot % FEEDS.length],
+		feeds: FEEDS.filter((_, i) =>
+			i % FEED_GROUPS === slot % FEED_GROUPS),
 		sweep: slot % (SWEEP_INTERVAL / RUN_INTERVAL) === 0,
 	};
 }
@@ -228,13 +231,14 @@ export async function sync(env: Env, scheduledTime: number): Promise<void>
 	const jobs = jobsFor(scheduledTime);
 	const [priced, stories] = await Promise.all([
 		prices(env, jobs.shares),
-		news(env, jobs.feed, now).catch((error) => {
-			console.error(`feed ${jobs.feed.source}: ${error}`);
-			return [];
-		}),
+		Promise.all(jobs.feeds.map((feed) =>
+			news(env, feed, now).catch((error) => {
+				console.error(`feed ${feed.source}: ${error}`);
+				return [];
+			}))),
 	]);
 
-	const statements = [...stories];
+	const statements = stories.flat();
 	if (priced.length)
 		statements.push(...store(env, priced, now));
 	// New quotes only change the totals of their own days. A sweep sums the
