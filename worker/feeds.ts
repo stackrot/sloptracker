@@ -69,9 +69,19 @@ const TRACKING_PARAMS = /^(utm_.*|syn-.*|mod|ref|cmpid|smid|taid)$/;
 const ENTITY = /&(#x?[0-9a-f]+|[a-z]+);/gi;
 const TAG = /<[^>]*>/g;
 const SPACE = /\s+/g;
+// Titles are printed to terminals as they are, where an escape character
+// starts a command rather than showing as text.
+const CONTROL = /\p{Cc}/gu;
 // Some feeds put whole articles in the description; the opening is enough
 // to tell which companies a story is about.
 const SUMMARY_LENGTH = 600;
+
+// Surrogates are halves of a character, and String.fromCodePoint throws on
+// anything past the last one.
+function isCharacter(code: number): boolean
+{
+	return code < 0xd800 || (code > 0xdfff && code <= 0x10ffff);
+}
 
 function decode(text: string): string
 {
@@ -82,7 +92,7 @@ function decode(text: string): string
 			return ENTITIES[body.toLowerCase()] ?? entity;
 		const hex = body[1] === "x" || body[1] === "X";
 		const code = parseInt(body.slice(hex ? 2 : 1), hex ? 16 : 10);
-		return Number.isFinite(code) ? String.fromCodePoint(code) : entity;
+		return isCharacter(code) ? String.fromCodePoint(code) : entity;
 	});
 }
 
@@ -93,6 +103,7 @@ function clean(raw: string): string
 	const text = raw.replaceAll("<![CDATA[", "").replaceAll("]]>", "");
 	return decode(text.replace(TAG, " "))
 		.replace(TAG, " ")
+		.replace(CONTROL, " ")
 		.replace(SPACE, " ")
 		.trim();
 }

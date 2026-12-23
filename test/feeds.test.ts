@@ -70,6 +70,22 @@ describe("feeds", () => {
 		expect(canonicalUrl("not a url")).toBeUndefined();
 	});
 
+	test("keeps control characters out of titles", () => {
+		const [story] = parseFeed(RSS.replace("TSMC sign",
+			"TSMC &#27;]0;x&#7;\u001b[2J&#x9b;sign"), "Example");
+
+		expect(story.title).toBe("Nvidia & TSMC ]0;x [2J sign ‘deal’");
+	});
+
+	test("leaves impossible character references as text", () => {
+		const titles = parseFeed(RSS.replace("TSMC sign",
+			"TSMC &#99999999; &#xD800; &#x1F680; sign"), "Example")
+			.map((story) => story.title);
+
+		expect(titles).toEqual(
+			["Nvidia & TSMC &#99999999; &#xD800; 🚀 sign ‘deal’"]);
+	});
+
 	test("matches ambiguous names only in context", () => {
 		expect(matchCompanies("Meta raises capex")).toEqual(["meta"]);
 		expect(matchCompanies("a meta take on prediction markets")).toEqual([]);
