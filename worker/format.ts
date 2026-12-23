@@ -32,8 +32,10 @@ export function price(value: number): string
 	return `$${value.toFixed(2)}`;
 }
 
-export function change(fraction: number): string
+export function change(fraction: number | null): string
 {
+	if (fraction === null)
+		return "n/a";
 	const sign = fraction < 0 ? "-" : "+";
 	return `${sign}${Math.abs(fraction * 100).toFixed(2)}%`;
 }

@@ -58,6 +58,8 @@ function json(body: unknown, status = 200): Response
 async function companies(env: Env): Promise<Response>
 {
 	const rows = await board(env);
+	const fraction = (value: number | null) =>
+		value === null ? null : Number(value.toFixed(6));
 	return json({
 		listed: rows.map((row) => ({
 			id: row.company.id,
@@ -65,7 +67,9 @@ async function companies(env: Env): Promise<Response>
 			symbol: row.company.symbol,
 			price: row.price,
 			market_cap: Math.round(row.marketCap),
-			change: Number(row.change.toFixed(6)),
+			change: fraction(row.change),
+			change_1w: fraction(row.week),
+			change_1m: fraction(row.month),
 			quoted_at: new Date(row.quotedAt).toISOString(),
 		})),
 		private: PRIVATE.map((company) => ({

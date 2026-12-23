@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test }
 	from "bun:test";
 import type { Database } from "bun:sqlite";
 import { LISTED } from "../worker/companies";
-import { board, pageData, news as stories } from "../worker/data";
+import { board, combined as change, pageData, news as stories }
+	from "../worker/data";
 import { FEEDS } from "../worker/feeds";
 import { money } from "../worker/format";
 import worker from "../worker/index";
@@ -140,6 +141,8 @@ describe("sync", () => {
 			price: 100,
 			marketCap: 100 * 10e6,
 			change: 0.25,
+			week: null,
+			month: null,
 			quotedAt: FIRST,
 		});
 
@@ -391,6 +394,68 @@ describe("history", () => {
 		await run(5);
 		expect(rewrites())
 			.toEqual(Array(LISTED.length + 1).fill({ day: day(FIRST) }));
+	});
+});
+
+describe("changes", () => {
+	const { symbol } = LISTED[0];
+
+	// The first company's market cap so many days before its latest quote.
+	function past(days: number, marketCap: number): void
+	{
+		db.query("INSERT INTO history VALUES (?1, ?2, ?3)")
+			.run(day(FIRST - days * DAY), symbol, marketCap);
+	}
+
+	async function changes(): Promise<Array<number | null>>
+	{
+		const row = (await board(env))
+			.find((entry) => entry.company.symbol === symbol)!;
+		return [row.week, row.month];
+	}
+
+	beforeEach(() => priceAll());
+
+	test("compare with the last trading day a week and a month before",
+		async () => {
+			past(6, 1);
+			past(8, 800e6);
+			past(9, 1);
+			past(22, 1);
+			past(33, 500e6);
+
+			expect(await changes()).toEqual([0.25, 1]);
+		});
+
+	test("are missing without a day close enough to compare", async () => {
+		expect(await changes()).toEqual([null, null]);
+
+		past(13, 1);
+		past(40, 1);
+		expect(await changes()).toEqual([null, null]);
+	});
+
+	test("combine only when every company has one", async () => {
+		past(7, 500e6);
+		expect(change(await board(env), "week")).toBeNull();
+
+		db.query("DELETE FROM history WHERE symbol = ?1 AND day < ?2")
+			.run(symbol, day(FIRST));
+		db.query(`INSERT INTO history
+			SELECT date(day, '-7 days'), symbol, market_cap / 2 FROM history`)
+			.run();
+		expect(change(await board(env), "week")).toBeCloseTo(1);
+	});
+
+	test("are read from the index alone", async () => {
+		memory.trips.length = 0;
+		await board(env);
+		const plan = db.query(`EXPLAIN QUERY PLAN ${memory.trips[0][0]}`)
+			.all() as Array<{ detail: string }>;
+
+		expect(plan.filter((step) => step.detail === "SEARCH history USING " +
+			"COVERING INDEX history_symbol (symbol=? AND day>? AND day<?)"))
+			.toHaveLength(2);
 	});
 });
 

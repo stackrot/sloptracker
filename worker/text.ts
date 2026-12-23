@@ -1,5 +1,5 @@
 import { COMPANIES, PRIVATE } from "./companies";
-import type { Board, Item } from "./data";
+import { combined, type Board, type Item } from "./data";
 import { change, money, stamp } from "./format";
 
 const NAMES = new Map(COMPANIES.map((company) => [company.id, company.name]));
@@ -19,24 +19,32 @@ function listed(board: Board[]): string[]
 	if (!board.length)
 		return ["waiting for the first quotes."];
 
-	const widths = [2, 14, 6, -10, -8];
+	const widths = [2, 14, 6, -10, -8, -8, -8];
 	const total = board.reduce((sum, r) => sum + r.marketCap, 0);
-	const before = board.reduce((sum, r) => sum + r.marketCap / (1 + r.change),
-		0);
 	const quotedAt = Math.max(...board.map((r) => r.quotedAt));
 	return [
 		`listed, priced ${stamp(quotedAt)} utc`,
 		"",
-		row(["#", "company", "ticker", "market cap", "1d"], widths),
+		row(["#", "company", "ticker", "market cap", "1d", "1w", "1m"],
+			widths),
 		...board.map((r, i) => row([
 			String(i + 1).padStart(2, "0"),
 			r.company.name,
 			r.company.symbol,
 			money(r.marketCap),
 			change(r.change),
+			change(r.week),
+			change(r.month),
 		], widths)),
-		row(["", "combined", "", money(total), change(total / before - 1)],
-			widths),
+		row([
+			"",
+			"combined",
+			"",
+			money(total),
+			change(combined(board, "change")),
+			change(combined(board, "week")),
+			change(combined(board, "month")),
+		], widths),
 	];
 }
 

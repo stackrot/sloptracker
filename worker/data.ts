@@ -4,7 +4,11 @@ export interface Board {
 	company: Listed;
 	price: number;
 	marketCap: number;
+	// Changes are fractions. The day's is in price since the last close, and
+	// the others are in market cap, null while there is nothing to compare.
 	change: number;
+	week: number | null;
+	month: number | null;
 	quotedAt: number;
 }
 
@@ -42,6 +46,8 @@ interface QuoteRow {
 	prev_close: number | null;
 	quoted_at: number | null;
 	shares: number | null;
+	week_cap: number | null;
+	month_cap: number | null;
 }
 
 interface NewsRow {
@@ -52,9 +58,25 @@ interface NewsRow {
 	companies: string;
 }
 
+// A company's market cap on the last trading day at least this long before
+// its latest one. It gives up after five days, which is longer than any
+// market holiday, rather than compare with a day before a gap.
+function capBefore(ago: string): string
+{
+	const latest = `date(quoted_at / 1000, 'unixepoch', '${ago}')`;
+	return `(SELECT market_cap FROM history
+		WHERE history.symbol = quotes.symbol
+			AND day BETWEEN date(${latest}, '-5 days') AND ${latest}
+		ORDER BY day DESC LIMIT 1)`;
+}
+
 function quotesQuery(env: Env): D1PreparedStatement
 {
-	return env.DB.prepare("SELECT * FROM quotes");
+	return env.DB.prepare(
+		`SELECT *, ${capBefore("-7 days")} AS week_cap,
+			${capBefore("-1 month")} AS month_cap
+		FROM quotes`,
+	);
 }
 
 function toBoard(results: QuoteRow[]): Board[]
@@ -66,15 +88,35 @@ function toBoard(results: QuoteRow[]): Board[]
 		const q = quotes.get(company.symbol);
 		if (!q?.price || !q.prev_close || !q.shares || !q.quoted_at)
 			continue;
+		const marketCap = q.price * q.shares;
 		rows.push({
 			company,
 			price: q.price,
-			marketCap: q.price * q.shares,
+			marketCap,
 			change: q.price / q.prev_close - 1,
+			week: q.week_cap && marketCap / q.week_cap - 1,
+			month: q.month_cap && marketCap / q.month_cap - 1,
 			quotedAt: q.quoted_at,
 		});
 	}
 	return rows.sort((a, b) => b.marketCap - a.marketCap);
+}
+
+// The change in the whole board's market cap, or null while any company
+// has nothing to compare.
+export function combined(board: Board[], period: "change" | "week" | "month")
+	: number | null
+{
+	let total = 0;
+	let before = 0;
+	for (const row of board) {
+		const change = row[period];
+		if (change === null)
+			return null;
+		total += row.marketCap;
+		before += row.marketCap / (1 + change);
+	}
+	return total / before - 1;
 }
 
 // The cron stores a total only for days on which every listed company has a

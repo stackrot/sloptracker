@@ -17,6 +17,8 @@ const board: Board[] = [{
 	price: 200,
 	marketCap: 4.82e12,
 	change: -0.0317,
+	week: 0.0512,
+	month: null,
 	quotedAt: Date.UTC(2026, 10, 4, 21),
 }];
 
@@ -42,6 +44,8 @@ describe("render", () => {
 
 		expect(html).toContain("$4.82T");
 		expect(html).toContain("-3.17%");
+		expect(html).toContain("+5.12%");
+		expect(html).toContain('<span class="delta">n/a</span>');
 		expect(html).toContain("no stories yet.");
 	});
 
@@ -84,7 +88,8 @@ describe("render", () => {
 	test("renders a plain-text board for the terminal", () => {
 		const text = renderText(board, news);
 
-		expect(text).toContain("01  Nvidia          NVDA        $4.82T    -3.17%");
+		expect(text).toContain("01  Nvidia          NVDA        $4.82T" +
+			"    -3.17%    +5.12%       n/a");
 		expect(text).toContain("5 nov 09:05 utc · Example · Nvidia");
 	});
 

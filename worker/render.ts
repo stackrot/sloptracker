@@ -1,11 +1,11 @@
 import { COMPANIES, LISTED, PRIVATE } from "./companies";
-import type { Board, Item, Point } from "./data";
+import { combined, type Board, type Item, type Point } from "./data";
 import { FEEDS } from "./feeds";
 import { change, day, escape, money, price, stamp } from "./format";
 
 // First 8 hex digits of each file's SHA-256; test/static.test.ts checks them.
 export const ASSET_VERSIONS = {
-	css: "4a8d1de8",
+	css: "6ad3e657",
 	js: "03c18ca3",
 };
 
@@ -108,8 +108,11 @@ function time(ms: number): string
 	return `<time datetime="${iso}" data-local>${stamp(ms)} utc</time>`;
 }
 
-function delta(fraction: number): string
+function delta(fraction: number | null): string
 {
+	if (fraction === null)
+		return `<span class="delta">${change(fraction)}</span>`;
+
 	const up = fraction >= 0;
 	return `<span class="delta ${up ? "up" : "down"}">` +
 		`<span aria-hidden="true">${up ? "▲" : "▼"}</span> ` +
@@ -153,6 +156,13 @@ function chart(points: Point[]): string
 </figure>`;
 }
 
+function stats(entries: Array<[string, string]>): string
+{
+	const items = entries.map(([name, value]) =>
+		`<div><dt>${name}</dt> <dd>${value}</dd></div>`);
+	return `<dl class="stats">${items.join("\n")}</dl>`;
+}
+
 function listedSection(page: Page): string
 {
 	const rows = page.board;
@@ -163,8 +173,6 @@ function listedSection(page: Page): string
 </section>`;
 
 	const total = rows.reduce((sum, row) => sum + row.marketCap, 0);
-	const before = rows.reduce(
-		(sum, row) => sum + row.marketCap / (1 + row.change), 0);
 	const quotedAt = Math.max(...rows.map((row) => row.quotedAt));
 	const body = rows.map((row, i) => `<tr>
 <td class="rank">${String(i + 1).padStart(2, "0")}</td>
@@ -172,21 +180,29 @@ function listedSection(page: Page): string
 <td class="ticker">${row.company.symbol}</td>
 <td class="num">${money(row.marketCap)}</td>
 <td class="num">${delta(row.change)}</td>
+<td class="num">${delta(row.week)}</td>
+<td class="num month">${delta(row.month)}</td>
 <td class="num price">${price(row.price)}</td>
 </tr>`).join("\n");
 
 	return `<section class="section" aria-labelledby="listed-heading">
 <h2 id="listed-heading">listed</h2>
 <p class="headline"><span class="figure">${money(total)}</span>
-${delta(total / before - 1)}</p>
+${delta(combined(rows, "change"))}</p>
 <p class="note">combined market cap of ${rows.length} companies, ` +
 		`priced ${time(quotedAt)}</p>
+${stats([
+		["1w", delta(combined(rows, "week"))],
+		["1m", delta(combined(rows, "month"))],
+	])}
 ${chart(page.history)}
 <table class="board">
 <thead><tr><th scope="col"><span class="sr">rank</span>#</th>
 <th scope="col">company</th><th scope="col" class="ticker">ticker</th>
 <th scope="col" class="num">market cap</th>
 <th scope="col" class="num">1d</th>
+<th scope="col" class="num">1w</th>
+<th scope="col" class="num month">1m</th>
 <th scope="col" class="num price">price</th></tr></thead>
 <tbody>
 ${body}
@@ -274,7 +290,8 @@ function hints(): string
 <p><span class="prompt" aria-hidden="true">$</span> curl ${ORIGIN}/api/companies</p>
 <p><span class="prompt" aria-hidden="true">$</span> curl ${ORIGIN}/api/news?c=nvidia</p>
 <p class="sources">quotes and share counts from Finnhub. news from the ` +
-		`RSS feeds of ${sources}. private valuations link to their report. ` +
+		`RSS feeds of ${sources}. 1w and 1m are changes in market cap. ` +
+		`private valuations link to their report. ` +
 		`not investment advice.</p>
 <button id="cycle-phosphor" class="phosphor-control" type="button" hidden>` +
 		`↳ phosphor: amber</button>
