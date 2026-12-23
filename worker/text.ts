@@ -1,6 +1,7 @@
-import { COMPANIES, PRIVATE } from "./companies";
+import { COMPANIES, LISTED, PRIVATE, type Listed, type Private }
+	from "./companies";
 import { combined, type Board, type Item } from "./data";
-import { change, money, stamp } from "./format";
+import { change, money, price, stamp } from "./format";
 
 const NAMES = new Map(COMPANIES.map((company) => [company.id, company.name]));
 
@@ -64,6 +65,56 @@ function unlisted(): string[]
 	];
 }
 
+function facts(rows: Array<[string, string]>): string[]
+{
+	return rows.map((cells) => row(cells, [10, 0]));
+}
+
+function listedCompany(board: Board[], company: Listed): string[]
+{
+	const rank = board.findIndex((r) => r.company === company);
+	if (rank === -1)
+		return ["waiting for the first quote."];
+
+	const r = board[rank];
+	return [
+		`${company.name} (${company.symbol}), priced ${stamp(r.quotedAt)} utc`,
+		"",
+		...facts([
+			["market cap", money(r.marketCap)],
+			["1d", change(r.change)],
+			["1w", change(r.week)],
+			["1m", change(r.month)],
+			["price", price(r.price)],
+			["rank", `${rank + 1} of ${board.length} listed`],
+		]),
+	];
+}
+
+function privateCompany(company: Private): string[]
+{
+	return [
+		company.name,
+		"",
+		...facts([
+			["valuation", money(company.valuation)],
+			["reported", `${company.date}, ${company.event}`],
+			["source", company.source],
+		]),
+	];
+}
+
+function top(board: Board[], id?: string): string[]
+{
+	const company = LISTED.find((entry) => entry.id === id);
+	if (company)
+		return listedCompany(board, company);
+	const unlistedCompany = PRIVATE.find((entry) => entry.id === id);
+	if (unlistedCompany)
+		return privateCompany(unlistedCompany);
+	return [...listed(board), ...unlisted()];
+}
+
 function meta(item: Item): string
 {
 	const names = item.companies
@@ -89,13 +140,13 @@ function stories(news: Item[]): string[]
 	];
 }
 
-export function renderText(board: Board[], news: Item[]): string
+export function renderText(board: Board[], news: Item[], company?: string)
+	: string
 {
 	return [
 		"sloptracker · ai market caps · valuations · news",
 		"",
-		...listed(board),
-		...unlisted(),
+		...top(board, company),
 		...stories(news),
 		"",
 		"quotes: Finnhub. news: outlet RSS feeds. not investment advice.",

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test }
 	from "bun:test";
 import type { Database } from "bun:sqlite";
-import { LISTED } from "../worker/companies";
+import { LISTED, PRIVATE } from "../worker/companies";
 import { board, combined as change, pageData, news as stories }
 	from "../worker/data";
 import { FEEDS } from "../worker/feeds";
@@ -551,6 +551,23 @@ describe("pages", () => {
 		expect(html).toContain("<polyline");
 		expect(html).toContain(money(combined(SECOND)));
 		expect(html).toContain("Nvidia ships a chip");
+	});
+
+	test("charts a listed company's own market cap", async () => {
+		const { id, symbol } = LISTED[0];
+		const data = await pageData(env, id, 60, true);
+
+		expect(data.history).toEqual([
+			{ day: day(FIRST), total: (await marketCap(symbol))! },
+			{ day: day(SECOND), total: (await marketCap(symbol))! },
+		]);
+	});
+
+	test("reads no history for a private company", async () => {
+		await get(`/?c=${PRIVATE[0].id}`, "Mozilla/5.0");
+
+		expect(memory.trips).toHaveLength(1);
+		expect(memory.trips[0]).toHaveLength(2);
 	});
 
 	test("reads no chart history for the plain-text page", async () => {

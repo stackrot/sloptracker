@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { COMPANIES, LISTED, PRIVATE } from "../worker/companies";
 import type { Board, Item } from "../worker/data";
+import { money } from "../worker/format";
 import { renderPage } from "../worker/render";
 import { renderText } from "../worker/text";
 import worker from "../worker/index";
@@ -70,6 +71,53 @@ describe("render", () => {
 		expect(html).toContain('<link rel="canonical" ' +
 			`href="https://slop.stackrot.dev/?c=${company.id}">`);
 		expect(html).toContain(`${company.name} was last valued at`);
+	});
+
+	test("shows a listed company's own figures and chart", () => {
+		const history = [
+			{ day: "2026-11-03", total: 4.9e12 },
+			{ day: "2026-11-04", total: 4.82e12 },
+		];
+		const html = renderPage({ board, history, news,
+			company: LISTED[0].id });
+
+		expect(html).toContain("<h2 id=\"company-heading\">Nvidia · NVDA</h2>");
+		expect(html).toContain("<dt>price</dt> <dd>$200.00</dd>");
+		expect(html).toContain("<dt>rank</dt> <dd>1 of 1 listed</dd>");
+		expect(html).toContain('aria-label="Nvidia market cap from 3 nov 2026');
+		expect(html).toContain('<a href="/">slop</a> / nvidia');
+		expect(html).not.toContain('<table class="board">');
+	});
+
+	test("waits for a listed company's first quote", () => {
+		const html = renderPage({ board, history: [], news: [],
+			company: LISTED[1].id });
+
+		expect(html).toContain("waiting for the first quote.");
+	});
+
+	test("shows a private company's valuation and its report", () => {
+		const company = PRIVATE[0];
+		const html = renderPage({ board, history: [], news: [],
+			company: company.id });
+
+		expect(html).toContain(`<span class="figure">` +
+			`${money(company.valuation)}</span>`);
+		expect(html).toContain(`href="${company.source}"`);
+		expect(html).toContain(`of ${PRIVATE.length} private</dd>`);
+		expect(html).not.toContain('<table class="board">');
+	});
+
+	test("renders one company for the terminal", () => {
+		const listed = renderText(board, news, LISTED[0].id);
+		const unlisted = renderText(board, [], PRIVATE[0].id);
+
+		expect(listed).toContain("Nvidia (NVDA), priced 4 nov 21:00 utc");
+		expect(listed).toContain("1w          +5.12%\n");
+		expect(listed).not.toContain("combined");
+		expect(unlisted).toContain(
+			`valuation   ${money(PRIVATE[0].valuation)}\n`);
+		expect(unlisted).toContain(PRIVATE[0].source);
 	});
 
 	test("describes each page in structured data", () => {

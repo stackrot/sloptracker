@@ -16,8 +16,9 @@ The combined market cap chart only plots days when every listed company has a va
 
 ```
 curl https://slop.stackrot.dev                    # plain-text board
+curl "https://slop.stackrot.dev/?c=nvidia"        # one company, by any company id
 curl https://slop.stackrot.dev/api/companies
-curl https://slop.stackrot.dev/api/news?c=nvidia  # c is any company id
+curl "https://slop.stackrot.dev/api/news?c=nvidia"
 curl https://slop.stackrot.dev/api/status         # deployed version, last quote and story
 ```
 

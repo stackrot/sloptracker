@@ -125,7 +125,7 @@ async function home(request: Request, env: Env, company?: string)
 {
 	if (isCli(request.headers.get("user-agent"))) {
 		const data = await pageData(env, company, STORIES.text, false);
-		return new Response(renderText(data.board, data.news), {
+		return new Response(renderText(data.board, data.news, company), {
 			headers: {
 				...SECURITY_HEADERS,
 				"cache-control": CACHE,

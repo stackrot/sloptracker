@@ -1,11 +1,12 @@
-import { COMPANIES, LISTED, PRIVATE } from "./companies";
+import { COMPANIES, LISTED, PRIVATE, type Listed, type Private }
+	from "./companies";
 import { combined, type Board, type Item, type Point } from "./data";
 import { FEEDS } from "./feeds";
 import { change, day, escape, money, price, stamp } from "./format";
 
 // First 8 hex digits of each file's SHA-256; test/static.test.ts checks them.
 export const ASSET_VERSIONS = {
-	css: "6ad3e657",
+	css: "b0261079",
 	js: "03c18ca3",
 };
 
@@ -119,7 +120,7 @@ function delta(fraction: number | null): string
 		`${change(fraction)}</span>`;
 }
 
-function chart(points: Point[]): string
+function chart(points: Point[], subject: string): string
 {
 	if (points.length < 2) {
 		const since = points[0] ? ` began ${day(points[0].day)}` : "";
@@ -140,7 +141,7 @@ function chart(points: Point[]): string
 		.join(" ");
 	const first = points[0];
 	const last = points[points.length - 1];
-	const label = `Combined market cap from ${day(first.day)} ` +
+	const label = `${escape(subject)} market cap from ${day(first.day)} ` +
 		`(${money(first.total)}) to ${day(last.day)} (${money(last.total)}), ` +
 		`ranging from ${money(low)} to ${money(high)}.`;
 
@@ -176,7 +177,7 @@ function listedSection(page: Page): string
 	const quotedAt = Math.max(...rows.map((row) => row.quotedAt));
 	const body = rows.map((row, i) => `<tr>
 <td class="rank">${String(i + 1).padStart(2, "0")}</td>
-<td><a href="/?c=${row.company.id}#news">${escape(row.company.name)}</a></td>
+<td><a href="/?c=${row.company.id}">${escape(row.company.name)}</a></td>
 <td class="ticker">${row.company.symbol}</td>
 <td class="num">${money(row.marketCap)}</td>
 <td class="num">${delta(row.change)}</td>
@@ -195,7 +196,7 @@ ${stats([
 		["1w", delta(combined(rows, "week"))],
 		["1m", delta(combined(rows, "month"))],
 	])}
-${chart(page.history)}
+${chart(page.history, "Combined")}
 <table class="board">
 <thead><tr><th scope="col"><span class="sr">rank</span>#</th>
 <th scope="col">company</th><th scope="col" class="ticker">ticker</th>
@@ -211,18 +212,29 @@ ${body}
 </section>`;
 }
 
+function byValuation(): Private[]
+{
+	return [...PRIVATE].sort((a, b) => b.valuation - a.valuation);
+}
+
+// Links a valuation to the report it came from.
+function report(company: Private): string
+{
+	return `<a href="${escape(company.source)}" rel="noopener">` +
+		`↳ ${escape(company.event)}, ${day(company.date)}</a>`;
+}
+
 function privateSection(): string
 {
 	if (!PRIVATE.length)
 		return "";
 
-	const rows = [...PRIVATE].sort((a, b) => b.valuation - a.valuation);
+	const rows = byValuation();
 	const total = rows.reduce((sum, row) => sum + row.valuation, 0);
 	const body = rows.map((row) => `<tr>
-<td><a href="/?c=${row.id}#news">${escape(row.name)}</a></td>
+<td><a href="/?c=${row.id}">${escape(row.name)}</a></td>
 <td class="num">${money(row.valuation)}</td>
-<td class="event"><a href="${escape(row.source)}" rel="noopener">` +
-		`↳ ${escape(row.event)}, ${day(row.date)}</a></td>
+<td class="event">${report(row)}</td>
 </tr>`).join("\n");
 
 	return `<section class="section" aria-labelledby="private-heading">
@@ -241,18 +253,62 @@ ${body}
 </section>`;
 }
 
+function listedCompany(page: Page, company: Listed): string
+{
+	const rank = page.board.findIndex((row) => row.company === company);
+	const heading = `<h2 id="company-heading">${escape(company.name)} · ` +
+		`${company.symbol}</h2>`;
+	if (rank === -1)
+		return `${heading}
+<p class="note">waiting for the first quote.</p>`;
+
+	const row = page.board[rank];
+	return `${heading}
+<p class="headline"><span class="figure">${money(row.marketCap)}</span>
+${delta(row.change)}</p>
+<p class="note">market cap, priced ${time(row.quotedAt)}</p>
+${stats([
+		["1w", delta(row.week)],
+		["1m", delta(row.month)],
+		["price", price(row.price)],
+		["rank", `${rank + 1} of ${page.board.length} listed`],
+	])}
+${chart(page.history, company.name)}`;
+}
+
+function privateCompany(company: Private): string
+{
+	const rows = byValuation();
+	return `<h2 id="company-heading">${escape(company.name)}</h2>
+<p class="headline"><span class="figure">${money(company.valuation)}</span></p>
+<p class="note">last reported valuation</p>
+${stats([
+		["reported", report(company)],
+		["rank", `${rows.indexOf(company) + 1} of ${rows.length} private`],
+	])}`;
+}
+
+function companySection(page: Page, id: string): string
+{
+	const listed = LISTED.find((company) => company.id === id);
+	const unlisted = PRIVATE.find((company) => company.id === id);
+	const body = listed ? listedCompany(page, listed)
+		: unlisted ? privateCompany(unlisted) : "";
+	return `<section class="section" aria-labelledby="company-heading">
+${body}
+</section>`;
+}
+
 function filters(current?: string): string
 {
 	const link = (href: string, label: string, active: boolean) =>
 		`<a href="${href}"${active ? ' aria-current="page"' : ""}>${label}</a>`;
 	const links = [
 		link("/#news", "all", !current),
-		...LISTED.map((c) =>
-			link(`/?c=${c.id}#news`, escape(c.name), c.id === current)),
-		...PRIVATE.map((c) =>
-			link(`/?c=${c.id}#news`, escape(c.name), c.id === current)),
+		...COMPANIES.map((c) =>
+			link(`/?c=${c.id}`, escape(c.name), c.id === current)),
 	];
-	return `<nav class="filters" aria-label="Filter news by company">` +
+	return `<nav class="filters" aria-label="Companies">` +
 		`${links.join("\n")}</nav>`;
 }
 
@@ -287,8 +343,9 @@ function hints(): string
 	const sources = FEEDS.map((feed) => escape(feed.source)).join(", ");
 	return `<section class="section hints" aria-label="Sources and endpoints">
 <p><span class="prompt" aria-hidden="true">$</span> curl ${ORIGIN}</p>
+<p><span class="prompt" aria-hidden="true">$</span> curl "${ORIGIN}/?c=nvidia"</p>
 <p><span class="prompt" aria-hidden="true">$</span> curl ${ORIGIN}/api/companies</p>
-<p><span class="prompt" aria-hidden="true">$</span> curl ${ORIGIN}/api/news?c=nvidia</p>
+<p><span class="prompt" aria-hidden="true">$</span> curl "${ORIGIN}/api/news?c=nvidia"</p>
 <p class="sources">quotes and share counts from Finnhub. news from the ` +
 		`RSS feeds of ${sources}. 1w and 1m are changes in market cap. ` +
 		`private valuations link to their report. ` +
@@ -296,6 +353,15 @@ function hints(): string
 <button id="cycle-phosphor" class="phosphor-control" type="button" hidden>` +
 		`↳ phosphor: amber</button>
 </section>`;
+}
+
+function breadcrumb(company?: string): string
+{
+	const site = `<a href="https://stackrot.dev">stackrot.dev</a> / `;
+	if (!company)
+		return `${site}slop`;
+	return `${site}<a href="/">slop</a> / ` +
+		escape(NAMES.get(company)!.toLowerCase());
 }
 
 export function renderSitemap(): string
@@ -314,6 +380,9 @@ export function renderPage(page: Page): string
 	const meta = pageMeta(page.company);
 	const title = escape(meta.title);
 	const description = escape(meta.description);
+	const top = page.company
+		? companySection(page, page.company)
+		: `${listedSection(page)}\n${privateSection()}`;
 	return `<!doctype html>
 <html lang="en-GB">
 <head>
@@ -342,13 +411,11 @@ ${structuredData(meta)}
 <div class="overlay vignette" aria-hidden="true"></div>
 <main>
 <div class="content">
-<p class="login-line"><a href="https://stackrot.dev">stackrot.dev</a>` +
-		` / slop</p>
+<p class="login-line">${breadcrumb(page.company)}</p>
 <h1 class="title">sloptracker<span class="cursor" aria-hidden="true">_</span></h1>
 <p class="tagline">ai market caps · valuations · news</p>
 <div class="divider" aria-hidden="true"></div>
-${listedSection(page)}
-${privateSection()}
+${top}
 <div class="divider" aria-hidden="true"></div>
 ${newsSection(page)}
 <div class="divider" aria-hidden="true"></div>

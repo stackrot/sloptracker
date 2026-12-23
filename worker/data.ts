@@ -14,6 +14,7 @@ export interface Board {
 
 export interface Point {
 	day: string;
+	// One company's market cap, or every listed company's combined.
 	total: number;
 }
 
@@ -119,6 +120,14 @@ export function combined(board: Board[], period: "change" | "week" | "month")
 	return total / before - 1;
 }
 
+function companyHistoryQuery(env: Env, company: Listed): D1PreparedStatement
+{
+	return env.DB.prepare(
+		`SELECT day, market_cap AS total FROM history
+		WHERE symbol = ?1 AND day >= date('now', '-1 year') ORDER BY day`,
+	).bind(company.symbol);
+}
+
 // The cron stores a total only for days on which every listed company has a
 // value, so a missed quote or a newly added company never shows up as a
 // crash. Totals summed for an earlier list of companies are left out until
@@ -194,19 +203,30 @@ export async function freshness(env: Env): Promise<Freshness>
 	return row ?? { pricedAt: null, oldestQuote: null, latestStory: null };
 }
 
+// Private companies have no history to chart.
+function chartQuery(env: Env, id: string | undefined)
+	: D1PreparedStatement | undefined
+{
+	if (!id)
+		return historyQuery(env);
+	const company = LISTED.find((entry) => entry.id === id);
+	return company && companyHistoryQuery(env, company);
+}
+
 // Everything a page shows, read in one round trip to D1. The plain-text
 // page has no chart, so it asks for no history.
 export async function pageData(env: Env, company: string | undefined,
 	stories: number, chart: boolean): Promise<PageData>
 {
 	const statements = [quotesQuery(env), newsQuery(env, company, stories)];
-	if (chart)
-		statements.push(historyQuery(env));
+	const query = chart ? chartQuery(env, company) : undefined;
+	if (query)
+		statements.push(query);
 	// A batch has one result type, but each statement here has its own.
 	const results = await env.DB.batch(statements);
 	return {
 		board: toBoard(results[0].results as QuoteRow[]),
 		news: toItems(results[1].results as NewsRow[]),
-		history: chart ? results[2].results as Point[] : [],
+		history: query ? results[2].results as Point[] : [],
 	};
 }
