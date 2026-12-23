@@ -6,7 +6,8 @@ import { board, pageData, news as stories } from "../worker/data";
 import { FEEDS } from "../worker/feeds";
 import { money } from "../worker/format";
 import worker from "../worker/index";
-import { RUN_INTERVAL, sync } from "../worker/sync";
+import { RUN_INTERVAL, SHARE_GROUPS, sync, SWEEP_INTERVAL }
+	from "../worker/sync";
 import { MemoryDb } from "./d1";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -15,6 +16,8 @@ const DAY = 24 * 60 * 60 * 1000;
 const FIRST = (Math.floor(Date.now() / DAY) - 7) * DAY + 21 * 60 * 60 * 1000;
 const SECOND = FIRST + DAY;
 const SYMBOLS = new Set(LISTED.map((company) => company.symbol));
+// Slot 0 sweeps, and so does every SWEEP-th after it.
+const SWEEP = SWEEP_INTERVAL / RUN_INTERVAL;
 
 const realFetch = globalThis.fetch;
 let memory: MemoryDb;
@@ -24,6 +27,9 @@ let env: Env;
 let quote: { c: number; pc: number; t: number };
 let profile: { shareOutstanding?: number };
 let feed: string;
+// Symbols Finnhub has no quote or no share count for.
+let unquoted: Set<string>;
+let uncounted: Set<string>;
 
 function day(ms: number): string
 {
@@ -36,18 +42,24 @@ function rss(title: string, link: string, at: number): string
 		`<pubDate>${new Date(at).toUTCString()}</pubDate></item></channel></rss>`;
 }
 
-// Runs the cron for one slot. Slot n prices company n and fetches feed n,
-// each counted round its own list.
+// Runs the cron for one slot. Slot n refreshes share group n and fetches
+// feed n, each counted round its own list.
 function run(slot: number): Promise<void>
 {
 	return sync(env, slot * RUN_INTERVAL);
 }
 
-// A pricing cycle is one run per listed company.
-async function cycle(from = 0, count = LISTED.length): Promise<void>
+// Enough runs to refresh every share count. From slot 1, none is a sweep.
+async function priceAll(from = 1): Promise<void>
 {
-	for (let slot = from; slot < from + count; slot++)
+	for (let slot = from; slot < from + SHARE_GROUPS; slot++)
 		await run(slot);
+}
+
+async function marketCap(symbol: string): Promise<number | undefined>
+{
+	return (await board(env))
+		.find((row) => row.company.symbol === symbol)?.marketCap;
 }
 
 async function history(): Promise<Array<{ day: string; total: number }>>
@@ -97,13 +109,17 @@ beforeEach(() => {
 	quote = { c: 100, pc: 80, t: FIRST / 1000 };
 	profile = { shareOutstanding: 10 };
 	feed = "<rss><channel></channel></rss>";
+	unquoted = new Set();
+	uncounted = new Set();
 	spyOn(console, "error").mockImplementation(() => {});
 	globalThis.fetch = (async (input: RequestInfo | URL) => {
 		const url = String(input);
+		const symbol = new URL(url).searchParams.get("symbol")!;
 		if (url.includes("/quote?"))
-			return Response.json(quote);
+			return Response.json(unquoted.has(symbol)
+				? { c: 0, pc: 0, t: 0 } : quote);
 		if (url.includes("/stock/profile2?"))
-			return Response.json(profile);
+			return Response.json(uncounted.has(symbol) ? {} : profile);
 		return new Response(feed);
 	}) as typeof fetch;
 });
@@ -114,47 +130,77 @@ afterEach(() => {
 });
 
 describe("sync", () => {
-	test("prices one company per run", async () => {
-		await run(0);
+	test("prices every listed company", async () => {
+		await priceAll();
 
-		expect(await board(env)).toEqual([{
+		const rows = await board(env);
+		expect(rows).toHaveLength(LISTED.length);
+		expect(rows.find((row) => row.company === LISTED[0])).toEqual({
 			company: LISTED[0],
 			price: 100,
 			marketCap: 100 * 10e6,
 			change: 0.25,
 			quotedAt: FIRST,
-		}]);
+		});
+
+		quote = { ...quote, c: 110 };
+		await run(3);
+		expect((await board(env)).map((row) => row.price))
+			.toEqual(LISTED.map(() => 110));
 	});
 
 	test("converts home-listing share counts for ADRs", async () => {
-		const adr = LISTED.findIndex((company) => company.adrRatio);
-		await run(adr);
+		const adr = LISTED.find((company) => company.adrRatio)!;
+		await priceAll();
 
-		const [row] = await board(env);
-		expect(row.marketCap).toBe(100 * 10e6 / LISTED[adr].adrRatio!);
+		expect(await marketCap(adr.symbol))
+			.toBe(100 * 10e6 / adr.adrRatio!);
 	});
 
 	test("keeps the stored share count when the profile fails", async () => {
-		await run(0);
+		await priceAll();
 		profile = {};
 		quote = { ...quote, c: 110 };
-		await run(LISTED.length);
+		await priceAll(3);
 
-		const [row] = await board(env);
-		expect(row.marketCap).toBe(110 * 10e6);
+		const { symbol } = LISTED[0];
+		expect(await marketCap(symbol)).toBe(110 * 10e6);
 		expect(console.error).toHaveBeenCalledWith(
-			`profile ${LISTED[0].symbol}: no share count`);
+			`profile ${symbol}: no share count`);
 	});
 
-	test("stores nothing for an empty quote", async () => {
-		quote = { c: 0, pc: 0, t: 0 };
-		await run(0);
+	test("prices the rest when one quote is empty", async () => {
+		const { symbol } = LISTED[0];
+		unquoted.add(symbol);
+		await priceAll();
 
-		expect(await board(env)).toEqual([]);
-		expect(await history()).toEqual([]);
+		expect(await marketCap(symbol)).toBeUndefined();
+		expect(await board(env)).toHaveLength(LISTED.length - 1);
 		expect(console.error).toHaveBeenCalledWith(
-			`quote ${LISTED[0].symbol}: Error: empty quote`);
+			`quote ${symbol}: Error: empty quote`);
 	});
+
+	test("prices the rest when Finnhub refuses a call", async () => {
+		const stub = globalThis.fetch;
+		const { symbol } = LISTED[1];
+		globalThis.fetch = (async (input: RequestInfo | URL) =>
+			String(input).endsWith(`/quote?symbol=${symbol}`)
+				? new Response("limit", { status: 429 })
+				: stub(input)) as typeof fetch;
+		await priceAll();
+
+		expect(await board(env)).toHaveLength(LISTED.length - 1);
+		expect(console.error).toHaveBeenCalledWith(
+			`quote ${symbol}: Error: HTTP 429`);
+	});
+
+	test("leaves the database alone when it has nothing to store",
+		async () => {
+			unquoted = SYMBOLS;
+			await run(1);
+
+			expect(memory.trips).toEqual([]);
+		});
 
 	test("stores stories once, tagged with their companies", async () => {
 		const at = Date.now() - 60_000;
@@ -177,7 +223,7 @@ describe("sync", () => {
 	test("drops stories older than the retention window", async () => {
 		insert("old", Date.now() - 91 * DAY, ",nvidia,");
 		insert("new", Date.now() - 89 * DAY, ",nvidia,");
-		await run(0);
+		await run(SWEEP);
 
 		expect((await news()).map((item) => item.title)).toEqual(["new"]);
 		expect(db.query("SELECT url FROM news_companies").all())
@@ -237,34 +283,36 @@ describe("news", () => {
 
 describe("history", () => {
 	test("charts a day once every listed company has a value", async () => {
-		await cycle(0, LISTED.length - 1);
+		await run(1);
 		expect(await history()).toEqual([]);
 
-		await run(LISTED.length - 1);
+		await run(2);
 		expect(await history())
 			.toEqual([{ day: day(FIRST), total: combined(FIRST) }]);
 	});
 
-	test("follows the latest quote of the day", async () => {
-		await cycle();
+	test("follows the latest quotes of the day", async () => {
+		await priceAll();
 		const [before] = await history();
 		quote = { ...quote, c: 120 };
-		await run(LISTED.length + 1);
+		await run(3);
 
 		const [after] = await history();
 		expect(after.total).toBe(combined(FIRST));
-		expect(after.total - before.total).toBe(20 * 10e6);
+		expect(after.total / before.total).toBeCloseTo(1.2);
 	});
 
 	test("leaves out a day that is still missing a company", async () => {
-		await cycle();
+		await priceAll();
 		quote = { ...quote, t: SECOND / 1000 };
-		await cycle(LISTED.length, 3);
+		unquoted.add(LISTED[2].symbol);
+		await run(3);
 
 		expect((await history()).map((point) => point.day))
 			.toEqual([day(FIRST)]);
 
-		await cycle(LISTED.length + 3, LISTED.length - 3);
+		unquoted.clear();
+		await run(4);
 		expect(await history()).toEqual([
 			{ day: day(FIRST), total: combined(FIRST) },
 			{ day: day(SECOND), total: combined(SECOND) },
@@ -272,11 +320,11 @@ describe("history", () => {
 	});
 
 	test("ignores companies that are no longer listed", async () => {
-		await cycle();
+		await priceAll();
 		db.query("INSERT INTO history VALUES (?1, 'GONE', 5e12)")
 			.run(day(FIRST));
 		quote = { ...quote, c: 120 };
-		await run(LISTED.length + 1);
+		await run(3);
 
 		const [point] = await history();
 		expect(point.total).toBe(combined(FIRST));
@@ -286,9 +334,9 @@ describe("history", () => {
 	test("charts the last year only", async () => {
 		const old = FIRST - 400 * DAY;
 		quote = { ...quote, t: old / 1000 };
-		await cycle();
+		await priceAll();
 		quote = { ...quote, t: FIRST / 1000 };
-		await cycle(LISTED.length);
+		await run(3);
 
 		expect(db.query("SELECT day FROM totals ORDER BY day").all())
 			.toEqual([{ day: day(old) }, { day: day(FIRST) }]);
@@ -296,51 +344,53 @@ describe("history", () => {
 			.toEqual([day(FIRST)]);
 	});
 
-	test("sums the year again at the start of each cycle", async () => {
+	test("sums the year again on a sweep", async () => {
 		const old = FIRST - 350 * DAY;
 		quote = { ...quote, t: old / 1000 };
-		await cycle();
+		await priceAll();
 		quote = { ...quote, t: FIRST / 1000 };
-		await cycle(LISTED.length);
+		await run(3);
 		// As if the old day had been summed for another list of companies.
 		db.query("UPDATE totals SET listed = '[]' WHERE day = ?1")
 			.run(day(old));
 
-		await run(2 * LISTED.length + 1);
+		await run(4);
 		expect((await history()).map((point) => point.day))
 			.toEqual([day(FIRST)]);
 
-		await run(2 * LISTED.length);
+		await run(SWEEP);
 		expect(await history()).toEqual([
 			{ day: day(old), total: combined(old) },
 			{ day: day(FIRST), total: combined(FIRST) },
 		]);
 	});
 
-	test("sums the year again without a quote for the first company",
-		async () => {
-			await cycle();
-			db.query("UPDATE totals SET listed = '[]'").run();
-			quote = { c: 0, pc: 0, t: 0 };
-			await run(LISTED.length);
+	test("sums the year again without any quotes", async () => {
+		await priceAll();
+		db.query("UPDATE totals SET listed = '[]'").run();
+		unquoted = SYMBOLS;
+		await run(SWEEP);
 
-			expect(await history())
-				.toEqual([{ day: day(FIRST), total: combined(FIRST) }]);
-		});
+		expect(await history())
+			.toEqual([{ day: day(FIRST), total: combined(FIRST) }]);
+	});
 
-	test("only writes a total when it changes", async () => {
-		await cycle();
+	test("only writes history and totals when they change", async () => {
+		await priceAll();
 		db.exec(`CREATE TEMP TABLE rewrites (day TEXT);
-			CREATE TEMP TRIGGER rewrite AFTER UPDATE ON totals
+			CREATE TEMP TRIGGER retotal AFTER UPDATE ON totals
+			BEGIN INSERT INTO rewrites VALUES (new.day); END;
+			CREATE TEMP TRIGGER recap AFTER UPDATE ON history
 			BEGIN INSERT INTO rewrites VALUES (new.day); END`);
 		const rewrites = () => db.query("SELECT day FROM rewrites").all();
 
-		await cycle(LISTED.length);
+		await priceAll(3);
 		expect(rewrites()).toEqual([]);
 
 		quote = { ...quote, c: 120 };
-		await run(2 * LISTED.length + 1);
-		expect(rewrites()).toEqual([{ day: day(FIRST) }]);
+		await run(5);
+		expect(rewrites())
+			.toEqual(Array(LISTED.length + 1).fill({ day: day(FIRST) }));
 	});
 });
 
@@ -354,34 +404,33 @@ describe("status", () => {
 	}
 
 	test("has no oldest quote until every company is priced", async () => {
-		await cycle(0, LISTED.length - 1);
+		await run(1);
 		expect((await status()).oldest_quote).toBeNull();
 
-		await run(LISTED.length - 1);
+		await run(2);
 		expect((await status()).oldest_quote).not.toBeNull();
 	});
 
 	test("has no oldest quote while a company has no share count",
 		async () => {
-			profile = {};
-			await run(0);
-			profile = { shareOutstanding: 10 };
-			await cycle(1, LISTED.length - 1);
+			uncounted.add(LISTED[0].symbol);
+			await priceAll();
 			expect((await status()).oldest_quote).toBeNull();
 
-			await run(LISTED.length);
+			uncounted.clear();
+			await priceAll(3);
 			expect((await status()).oldest_quote).not.toBeNull();
 		});
 
 	test("shows when one company has stopped being priced", async () => {
 		spyOn(Date, "now").mockReturnValue(start);
-		await cycle();
+		await priceAll();
 		// An hour on, the market is closed, so the quotes have not moved,
 		// and the profiles fail. Every company but the third is priced.
 		spyOn(Date, "now").mockReturnValue(start + HOUR);
 		profile = {};
-		await cycle(LISTED.length, 2);
-		await cycle(LISTED.length + 3, LISTED.length - 3);
+		unquoted.add(LISTED[2].symbol);
+		await priceAll(3);
 
 		expect(await status()).toEqual({
 			version: "v1",
@@ -390,7 +439,8 @@ describe("status", () => {
 			latest_story: null,
 		});
 
-		await run(LISTED.length + 2);
+		unquoted.clear();
+		await run(5);
 		expect((await status()).oldest_quote)
 			.toBe(new Date(start + HOUR).toISOString());
 	});
@@ -399,7 +449,7 @@ describe("status", () => {
 		spyOn(Date, "now").mockReturnValue(start);
 		db.query("INSERT INTO quotes (symbol, quoted_at, fetched_at, " +
 			"shares) VALUES ('GONE', 1, 1, 1)").run();
-		await cycle();
+		await priceAll();
 
 		expect((await status()).oldest_quote)
 			.toBe(new Date(start).toISOString());
@@ -422,9 +472,9 @@ describe("pages", () => {
 	beforeEach(async () => {
 		feed = rss("Nvidia ships a chip", "https://example.com/chip",
 			Date.now() - 60_000);
-		await cycle();
+		await priceAll();
 		quote = { ...quote, t: SECOND / 1000 };
-		await cycle(LISTED.length);
+		await run(3);
 		memory.trips.length = 0;
 	});
 

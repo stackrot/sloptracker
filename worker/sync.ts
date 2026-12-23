@@ -6,12 +6,17 @@ const USER_AGENT = "sloptracker (+https://slop.stackrot.dev)";
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
 const NEWS_MAX_AGE = 90 * DAY;
-// The Workers Free plan allows 10 ms of CPU per cron run, so each run
-// handles one company and one feed and makes a single D1 call. A company
-// is repriced once every LISTED.length runs and a feed is fetched once
-// every FEEDS.length. This has to match the cron in wrangler.jsonc, and
-// README.md gives the resulting times; test/config.test.ts checks both.
+// Every run prices every listed company. Feeds take turns, one a run, so
+// that no outlet is asked for its feed more than once every FEEDS.length
+// runs. This has to match the cron in wrangler.jsonc, and README.md gives
+// the resulting times; test/config.test.ts checks both.
 export const RUN_INTERVAL = 2 * MINUTE;
+// Share counts change a few times a year, so each run refreshes one group
+// of them. Finnhub's free tier allows 60 calls a minute, and with two
+// groups a run stays under half of that.
+export const SHARE_GROUPS = 2;
+// How often a run also sums the whole chart again and drops old stories.
+export const SWEEP_INTERVAL = 60 * MINUTE;
 // Parsing is the expensive part. A story older than this when its feed is
 // fetched was stored by an earlier fetch, so it is skipped unparsed.
 const NEWS_WINDOW = 6 * 60 * MINUTE;
@@ -27,8 +32,18 @@ interface Profile {
 }
 
 interface Priced {
+	symbol: string;
+	price: number;
+	previous: number;
 	quotedAt: number;
-	statements: D1PreparedStatement[];
+	// Null when it wasn't refreshed, which keeps the stored count.
+	shares: number | null;
+}
+
+interface Jobs {
+	shares: Listed[];
+	feed: Feed;
+	sweep: boolean;
 }
 
 async function get(url: string, headers: Record<string, string> = {})
@@ -37,8 +52,12 @@ async function get(url: string, headers: Record<string, string> = {})
 		headers: { "user-agent": USER_AGENT, ...headers },
 		signal: AbortSignal.timeout(10_000),
 	});
-	if (!response.ok)
+	if (!response.ok) {
+		// An unread body holds one of the few connections a Worker may
+		// have open at once.
+		await response.body?.cancel();
 		throw new Error(`HTTP ${response.status}`);
+	}
 	return response;
 }
 
@@ -49,12 +68,14 @@ async function finnhub<T>(env: Env, path: string, symbol: string): Promise<T>
 	return response.json<T>();
 }
 
-export function jobsFor(time: number): { company: Listed; feed: Feed }
+export function jobsFor(time: number): Jobs
 {
 	const slot = Math.floor(time / RUN_INTERVAL);
 	return {
-		company: LISTED[slot % LISTED.length],
+		shares: LISTED.filter((_, i) =>
+			i % SHARE_GROUPS === slot % SHARE_GROUPS),
 		feed: FEEDS[slot % FEEDS.length],
+		sweep: slot % (SWEEP_INTERVAL / RUN_INTERVAL) === 0,
 	};
 }
 
@@ -74,36 +95,71 @@ async function shares(env: Env, company: Listed): Promise<number | null>
 
 // A failed profile keeps the stored share count, so only the quote has to
 // succeed for the company to be repriced.
-async function price(env: Env, company: Listed, now: number)
+async function price(env: Env, company: Listed, refresh: boolean)
 	: Promise<Priced>
 {
 	const [quote, count] = await Promise.all([
 		finnhub<Quote>(env, "quote", company.symbol),
-		shares(env, company),
+		refresh ? shares(env, company) : null,
 	]);
 	if (!quote.c || !quote.t)
 		throw new Error("empty quote");
 
-	const quotedAt = quote.t * 1000;
-	const statements = [
+	return {
+		symbol: company.symbol,
+		price: quote.c,
+		previous: quote.pc,
+		quotedAt: quote.t * 1000,
+		shares: count,
+	};
+}
+
+async function prices(env: Env, refresh: Listed[]): Promise<Priced[]>
+{
+	const results = await Promise.allSettled(LISTED.map((company) =>
+		price(env, company, refresh.includes(company))));
+
+	const priced: Priced[] = [];
+	results.forEach((result, i) => {
+		if (result.status === "fulfilled")
+			priced.push(result.value);
+		else
+			console.error(`quote ${LISTED[i].symbol}: ${result.reason}`);
+	});
+	return priced;
+}
+
+function store(env: Env, priced: Priced[], now: number): D1PreparedStatement[]
+{
+	const rows = JSON.stringify(priced);
+	return [
+		// "WHERE true" stops SQLite reading ON CONFLICT as a join clause.
 		env.DB.prepare(
 			`INSERT INTO quotes (symbol, price, prev_close, quoted_at,
 				fetched_at, shares, shares_at)
-			VALUES (?1, ?2, ?3, ?4, ?6, ?5, iif(?5 IS NULL, NULL, ?6))
+			SELECT value ->> 'symbol', value ->> 'price',
+				value ->> 'previous', value ->> 'quotedAt', ?2,
+				value ->> 'shares',
+				iif(value ->> 'shares' IS NULL, NULL, ?2)
+			FROM json_each(?1) WHERE true
 			ON CONFLICT (symbol) DO UPDATE SET price = excluded.price,
 				prev_close = excluded.prev_close,
 				quoted_at = excluded.quoted_at,
 				fetched_at = excluded.fetched_at,
 				shares = coalesce(excluded.shares, shares),
 				shares_at = coalesce(excluded.shares_at, shares_at)`,
-		).bind(company.symbol, quote.c, quote.pc, quotedAt, count, now),
+		).bind(rows, now),
 		env.DB.prepare(
-			`INSERT OR REPLACE INTO history (day, symbol, market_cap)
+			`INSERT INTO history (day, symbol, market_cap)
 			SELECT date(quoted_at / 1000, 'unixepoch'), symbol, price * shares
-			FROM quotes WHERE symbol = ?1 AND shares IS NOT NULL`,
-		).bind(company.symbol),
+			FROM quotes
+			WHERE symbol IN (SELECT value ->> 'symbol' FROM json_each(?1))
+				AND shares IS NOT NULL
+			ON CONFLICT (day, symbol) DO UPDATE
+				SET market_cap = excluded.market_cap
+				WHERE market_cap IS NOT excluded.market_cap`,
+		).bind(rows),
 	];
-	return { quotedAt, statements };
 }
 
 // Sums the combined market cap of every day from the one since falls on.
@@ -122,6 +178,13 @@ function totals(env: Env, since: number): D1PreparedStatement
 		WHERE total IS NOT excluded.total
 			OR listed IS NOT excluded.listed`,
 	).bind(SYMBOLS, since);
+}
+
+function prune(env: Env, before: number): D1PreparedStatement[]
+{
+	return ["news", "news_companies"].map((table) => env.DB
+		.prepare(`DELETE FROM ${table} WHERE published_at < ?1`)
+		.bind(before));
 }
 
 async function news(env: Env, feed: Feed, now: number)
@@ -162,33 +225,27 @@ async function news(env: Env, feed: Feed, now: number)
 export async function sync(env: Env, scheduledTime: number): Promise<void>
 {
 	const now = Date.now();
-	const { company, feed } = jobsFor(scheduledTime);
-	const [priced, fetched] = await Promise.allSettled([
-		price(env, company, now),
-		news(env, feed, now),
+	const jobs = jobsFor(scheduledTime);
+	const [priced, stories] = await Promise.all([
+		prices(env, jobs.shares),
+		news(env, jobs.feed, now).catch((error) => {
+			console.error(`feed ${jobs.feed.source}: ${error}`);
+			return [];
+		}),
 	]);
 
-	const statements: D1PreparedStatement[] = [];
-	// A new quote only changes the total of its own day. The first run of
-	// each cycle sums the whole year again, with or without a quote, so
-	// that the totals catch up after the list of companies changes.
-	let since = company === LISTED[0] ? now - 366 * DAY : undefined;
-	if (priced.status === "fulfilled") {
-		statements.push(...priced.value.statements);
-		since ??= priced.value.quotedAt;
-	} else {
-		console.error(`quote ${company.symbol}: ${priced.reason}`);
-	}
-	if (since !== undefined)
-		statements.push(totals(env, since));
-	if (fetched.status === "fulfilled")
-		statements.push(...fetched.value);
-	else
-		console.error(`feed ${feed.source}: ${fetched.reason}`);
-
-	for (const table of ["news", "news_companies"])
-		statements.push(env.DB
-			.prepare(`DELETE FROM ${table} WHERE published_at < ?1`)
-			.bind(now - NEWS_MAX_AGE));
-	await env.DB.batch(statements);
+	const statements = [...stories];
+	if (priced.length)
+		statements.push(...store(env, priced, now));
+	// New quotes only change the totals of their own days. A sweep sums the
+	// whole year again, with or without quotes, so that the totals catch up
+	// after the list of companies changes.
+	if (jobs.sweep)
+		statements.push(totals(env, now - 366 * DAY),
+			...prune(env, now - NEWS_MAX_AGE));
+	else if (priced.length)
+		statements.push(totals(env,
+			Math.min(...priced.map((quote) => quote.quotedAt))));
+	if (statements.length)
+		await env.DB.batch(statements);
 }

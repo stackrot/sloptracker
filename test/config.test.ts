@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { COMPANIES, LISTED, PRIVATE, SYMBOLS } from "../worker/companies";
 import { FEEDS } from "../worker/feeds";
-import { RUN_INTERVAL } from "../worker/sync";
+import { RUN_INTERVAL, SHARE_GROUPS, SWEEP_INTERVAL } from "../worker/sync";
 
 function file(path: string): string
 {
@@ -20,20 +20,29 @@ describe("cron", () => {
 
 	test("matches the times and feeds in the README", () => {
 		const readme = file("README.md");
-		const cycle = LISTED.length * minutes;
+		const groups = [...Array(SHARE_GROUPS).keys()].join(" ");
 
 		expect(readme).toContain(`runs every ${minutes} minutes`);
-		expect(readme).toContain(`repriced about every ${cycle} minutes`);
-		expect(readme).toContain(`fetched every ${FEEDS.length * minutes}.`);
 		expect(readme).toContain(
-			`needs ${LISTED.length} runs (about ${cycle} minutes)`);
-		expect(readme).toContain(`within about ${cycle} minutes`);
-		expect(readme).toContain(`about ${cycle} minutes old at most`);
-		expect(readme).toContain(`and ${2 * cycle} after one failed quote`);
-		expect(readme).toContain(`seq 0 ${LISTED.length - 1}); do curl ` +
+			`fetched every ${FEEDS.length * minutes} minutes`);
+		expect(readme).toContain(`needs ${SHARE_GROUPS} runs`);
+		expect(readme).toContain(
+			`the whole year again every ${SWEEP_INTERVAL / 60_000} minutes`);
+		expect(readme).toContain(`about ${minutes} minutes old at most`);
+		expect(readme).toContain(`and ${2 * minutes} after one failed quote`);
+		expect(readme).toContain(`for i in ${groups}; do curl ` +
 			`"localhost:8787/cdn-cgi/handler/scheduled?time=$((i * ${RUN_INTERVAL}))"`);
 		for (const feed of FEEDS)
 			expect(readme).toContain(feed.source);
+	});
+
+	// Two runs can start within a minute of each other, or a run alongside
+	// a local one, so each stays under half of the free tier's 60 calls.
+	test("stays within Finnhub's rate limit", () => {
+		const calls = LISTED.length + Math.ceil(LISTED.length / SHARE_GROUPS);
+
+		expect(calls).toBeLessThanOrEqual(30);
+		expect(file("README.md")).toContain(`makes ${calls} calls at most`);
 	});
 });
 
