@@ -361,6 +361,18 @@ describe("status", () => {
 	});
 });
 
+describe("api", () => {
+	test("rejects a company it doesn't track", async () => {
+		const response = await get("/api/news?c=nvidiaa", "curl/8.5.0");
+
+		expect(response.status).toBe(404);
+		expect(await response.json()).toEqual({ error: "unknown company" });
+		expect((await get("/api/news", "curl/8.5.0")).status).toBe(200);
+		expect((await get("/api/news?c=nvidia", "curl/8.5.0")).status)
+			.toBe(200);
+	});
+});
+
 describe("pages", () => {
 	beforeEach(async () => {
 		feed = rss("Nvidia ships a chip", "https://example.com/chip",

@@ -148,6 +148,9 @@ async function route(request: Request, env: Env): Promise<Response>
 	const url = new URL(request.url);
 	const param = url.searchParams.get("c");
 	const company = isCompany(param) ? param : undefined;
+	// The page falls back to the home page for a company it doesn't know,
+	// but a script should hear about its typo.
+	const unknown = !!param && !company;
 
 	// Only the paths under run_worker_first in wrangler.jsonc reach the
 	// Worker. The rest are served from public/ without running it, so a
@@ -158,7 +161,9 @@ async function route(request: Request, env: Env): Promise<Response>
 	case "/api/companies":
 		return companies(env);
 	case "/api/news":
-		return stories(env, company);
+		return unknown
+			? json({ error: "unknown company" }, 404)
+			: stories(env, company);
 	case "/api/status":
 		return status(env);
 	case "/sitemap.xml":
