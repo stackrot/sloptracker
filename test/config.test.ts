@@ -37,10 +37,10 @@ describe("cron", () => {
 	});
 });
 
-// Ids go into URLs, the sitemap and a LIKE pattern as they are, and dates
-// are printed without being parsed.
+// Ids go into URLs, the sitemap and a comma-separated column as they are,
+// and dates are printed without being parsed.
 describe("companies", () => {
-	test("have unique ids that are safe in a URL and a LIKE pattern", () => {
+	test("have unique ids that are safe in a URL and a list", () => {
 		const ids = COMPANIES.map((company) => company.id);
 
 		expect(new Set(ids).size).toBe(ids.length);

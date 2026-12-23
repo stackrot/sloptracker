@@ -52,9 +52,18 @@ export class MemoryDb {
 		},
 	} as unknown as D1Database;
 
-	constructor()
+	// With before, the database stops short of that migration.
+	constructor(before?: string)
 	{
-		for (const name of readdirSync(MIGRATIONS).sort())
-			this.db.exec(readFileSync(`${MIGRATIONS}/${name}`, "utf8"));
+		for (const name of readdirSync(MIGRATIONS).sort()) {
+			if (before && name >= before)
+				break;
+			this.migrate(name);
+		}
+	}
+
+	migrate(name: string): void
+	{
+		this.db.exec(readFileSync(`${MIGRATIONS}/${name}`, "utf8"));
 	}
 }

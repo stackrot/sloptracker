@@ -66,6 +66,17 @@ function get(path: string, agent: string): Promise<Response>
 		{ headers: { "user-agent": agent } }), env);
 }
 
+// Stores a story as the cron would, with its companies as ",a,b,".
+function insert(name: string, at: number, companies: string): void
+{
+	const url = `https://example.com/${name}`;
+	db.query("INSERT INTO news VALUES (?1, ?2, 'Example', ?3, ?4)")
+		.run(url, name, at, companies);
+	for (const company of companies.split(",").filter(Boolean))
+		db.query("INSERT INTO news_companies VALUES (?1, ?2, ?3)")
+			.run(company, at, url);
+}
+
 // The day's combined market cap, summed here from the per-company rows.
 function combined(ms: number): number
 {
@@ -164,29 +175,63 @@ describe("sync", () => {
 	});
 
 	test("drops stories older than the retention window", async () => {
-		db.query(`INSERT INTO news VALUES
-			('https://example.com/old', 'Old', 'Example', ?1, ',nvidia,'),
-			('https://example.com/new', 'New', 'Example', ?2, ',nvidia,')`)
-			.run(Date.now() - 91 * DAY, Date.now() - 89 * DAY);
+		insert("old", Date.now() - 91 * DAY, ",nvidia,");
+		insert("new", Date.now() - 89 * DAY, ",nvidia,");
 		await run(0);
 
-		expect((await news()).map((item) => item.title)).toEqual(["New"]);
+		expect((await news()).map((item) => item.title)).toEqual(["new"]);
+		expect(db.query("SELECT url FROM news_companies").all())
+			.toEqual([{ url: "https://example.com/new" }]);
+	});
+
+	test("lists a story once when its feed changes the date", async () => {
+		const at = Date.now() - 120_000;
+		feed = rss("Nvidia ships", "https://example.com/a", at);
+		await run(0);
+		feed = rss("Nvidia ships", "https://example.com/a", at + 60_000);
+		await run(FEEDS.length);
+
+		expect(await news("nvidia")).toHaveLength(1);
 	});
 });
 
 describe("news", () => {
 	test("returns the newest stories first, up to the limit", async () => {
-		const insert = db.query(
-			"INSERT INTO news VALUES (?1, ?2, 'Example', ?3, ?4)");
-		insert.run("https://example.com/1", "One", 1000, ",nvidia,");
-		insert.run("https://example.com/2", "Two", 3000, ",meta,nvidia,");
-		insert.run("https://example.com/3", "Three", 2000, ",meta,");
+		insert("one", 1000, ",nvidia,");
+		insert("two", 3000, ",meta,nvidia,");
+		insert("three", 2000, ",meta,");
 
 		const titles = async (company?: string, limit?: number) =>
 			(await news(company, limit)).map((item) => item.title);
-		expect(await titles()).toEqual(["Two", "Three", "One"]);
-		expect(await titles("nvidia")).toEqual(["Two", "One"]);
-		expect(await titles(undefined, 2)).toEqual(["Two", "Three"]);
+		expect(await titles()).toEqual(["two", "three", "one"]);
+		expect(await titles("nvidia")).toEqual(["two", "one"]);
+		expect(await titles(undefined, 2)).toEqual(["two", "three"]);
+	});
+
+	test("finds a company's stories without scanning or sorting", async () => {
+		await news("nvidia");
+		const [[sql]] = memory.trips;
+		const plan = db.query(`EXPLAIN QUERY PLAN ${sql}`)
+			.all("nvidia", 60) as Array<{ detail: string }>;
+		const steps = plan.map((step) => step.detail).join("\n");
+
+		expect(steps).toContain("SEARCH tag USING PRIMARY KEY (company=?)");
+		expect(steps).not.toMatch(/SCAN|TEMP B-TREE/);
+	});
+
+	test("tags the stories that were stored before the table was", () => {
+		const old = new MemoryDb("0004_news_companies.sql");
+		old.db.query(`INSERT INTO news VALUES
+			('https://example.com/a', 'A', 'Example', 1, ',thinking-machines,meta,'),
+			('https://example.com/b', 'B', 'Example', 2, ',meta,')`).run();
+		old.migrate("0004_news_companies.sql");
+
+		expect(old.db.query("SELECT company, url FROM news_companies").all())
+			.toEqual([
+				{ company: "meta", url: "https://example.com/a" },
+				{ company: "meta", url: "https://example.com/b" },
+				{ company: "thinking-machines", url: "https://example.com/a" },
+			]);
 	});
 });
 
@@ -404,10 +449,8 @@ describe("pages", () => {
 	});
 
 	test("lists fewer stories on the plain-text page", async () => {
-		const insert = db.query(
-			"INSERT INTO news VALUES (?1, 'Story', 'Example', ?2, ',meta,')");
 		for (let i = 0; i < 70; i++)
-			insert.run(`https://example.com/meta/${i}`, Date.now() - i);
+			insert(`meta/${i}`, Date.now() - i, ",meta,");
 
 		const count = async (agent: string) =>
 			(await (await get("/?c=meta", agent)).text())

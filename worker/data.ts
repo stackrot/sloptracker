@@ -92,10 +92,17 @@ function historyQuery(env: Env): D1PreparedStatement
 function newsQuery(env: Env, company: string | undefined, limit: number)
 	: D1PreparedStatement
 {
+	if (!company)
+		return env.DB.prepare(
+			"SELECT * FROM news ORDER BY published_at DESC LIMIT ?1",
+		).bind(limit);
+
 	return env.DB.prepare(
-		`SELECT * FROM news WHERE companies LIKE ?1
-		ORDER BY published_at DESC LIMIT ?2`,
-	).bind(company ? `%,${company},%` : "%", limit);
+		`SELECT news.* FROM news_companies AS tag
+		JOIN news ON news.url = tag.url
+		WHERE tag.company = ?1
+		ORDER BY tag.published_at DESC LIMIT ?2`,
+	).bind(company, limit);
 }
 
 function toItems(results: NewsRow[]): Item[]

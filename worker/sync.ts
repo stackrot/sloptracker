@@ -134,10 +134,10 @@ async function news(env: Env, feed: Feed, now: number)
 	if (!stories.length)
 		return [];
 
-	const rows = stories.map((story) => ({
+	const rows = JSON.stringify(stories.map((story) => ({
 		...story,
 		companies: `,${story.companies.join(",")},`,
-	}));
+	})));
 	return [
 		env.DB.prepare(
 			`INSERT OR IGNORE INTO news
@@ -145,7 +145,17 @@ async function news(env: Env, feed: Feed, now: number)
 			SELECT value ->> 'url', value ->> 'title', value ->> 'source',
 				value ->> 'publishedAt', value ->> 'companies'
 			FROM json_each(?1)`,
-		).bind(JSON.stringify(rows)),
+		).bind(rows),
+		// Tagged from the stored row, as a feed can change the date or title
+		// of a story that was stored by an earlier fetch.
+		env.DB.prepare(
+			`INSERT OR IGNORE INTO news_companies (company, published_at, url)
+			SELECT tag.value, news.published_at, news.url
+			FROM json_each(?1) AS story
+			JOIN news ON news.url = story.value ->> 'url',
+				json_each('["' || replace(trim(news.companies, ','),
+					',', '","') || '"]') AS tag`,
+		).bind(rows),
 	];
 }
 
@@ -176,7 +186,9 @@ export async function sync(env: Env, scheduledTime: number): Promise<void>
 	else
 		console.error(`feed ${feed.source}: ${fetched.reason}`);
 
-	statements.push(env.DB.prepare("DELETE FROM news WHERE published_at < ?1")
-		.bind(now - NEWS_MAX_AGE));
+	for (const table of ["news", "news_companies"])
+		statements.push(env.DB
+			.prepare(`DELETE FROM ${table} WHERE published_at < ?1`)
+			.bind(now - NEWS_MAX_AGE));
 	await env.DB.batch(statements);
 }
