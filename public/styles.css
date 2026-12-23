@@ -7,6 +7,7 @@
 	--amber-faint: #3a2d14;
 	--text: #b9a263;
 	--text-dim: #9a814b;
+	--glow: 232 184 48;
 	--font-display: "SFMono-Regular", "Cascadia Mono", "Liberation Mono", monospace;
 	--font-body: "SFMono-Regular", "Cascadia Mono", "Liberation Mono", monospace;
 }
@@ -20,6 +21,7 @@
 	--amber-faint: #173a17;
 	--text: #82b982;
 	--text-dim: #6b9b6b;
+	--glow: 114 223 114;
 }
 
 :root[data-phosphor="white"] {
@@ -31,6 +33,7 @@
 	--amber-faint: #353535;
 	--text: #b5b5b5;
 	--text-dim: #949494;
+	--glow: 227 227 227;
 }
 
 *,
@@ -129,13 +132,18 @@ main {
 	line-height: 1;
 	opacity: 1;
 	text-shadow:
-		0 0 10px rgb(232 184 48 / 50%),
-		0 0 40px rgb(232 184 48 / 15%),
-		0 0 80px rgb(232 184 48 / 5%);
+		0 0 10px rgb(var(--glow) / 50%),
+		0 0 40px rgb(var(--glow) / 15%),
+		0 0 80px rgb(var(--glow) / 5%);
 }
 
+/* Keeps the entrance from .content > :nth-child(2) in the list, with the
+   same timing, so it stays finished rather than losing its fill or
+   replaying when the pointer leaves. */
 .title:hover {
-	animation: title-glitch 0.4s ease-out;
+	animation:
+		glitch-in 0.85s ease-out 0.2s forwards,
+		title-glitch 0.4s ease-out;
 }
 
 .cursor {
@@ -193,7 +201,7 @@ a {
 
 a:hover {
 	color: var(--amber-bright);
-	text-shadow: 0 0 12px rgb(232 184 48 / 40%);
+	text-shadow: 0 0 12px rgb(var(--glow) / 40%);
 }
 
 a:focus-visible {
@@ -215,7 +223,7 @@ button {
 
 button:hover {
 	color: var(--amber-bright);
-	text-shadow: 0 0 12px rgb(232 184 48 / 40%);
+	text-shadow: 0 0 12px rgb(var(--glow) / 40%);
 }
 
 button:focus-visible {
@@ -277,7 +285,7 @@ button:focus-visible {
 	font-weight: 400;
 	letter-spacing: -0.06em;
 	line-height: 1.1;
-	text-shadow: 0 0 24px rgb(232 184 48 / 20%);
+	text-shadow: 0 0 24px rgb(var(--glow) / 20%);
 }
 
 .error-message {
@@ -317,8 +325,8 @@ button:focus-visible {
 	letter-spacing: -0.06em;
 	line-height: 1.2;
 	text-shadow:
-		0 0 10px rgb(232 184 48 / 40%),
-		0 0 40px rgb(232 184 48 / 12%);
+		0 0 10px rgb(var(--glow) / 40%),
+		0 0 40px rgb(var(--glow) / 12%);
 }
 
 .delta {
@@ -353,7 +361,7 @@ button:focus-visible {
 	fill: none;
 	stroke: var(--amber-bright);
 	stroke-width: 1.5;
-	filter: drop-shadow(0 0 4px rgb(232 184 48 / 45%));
+	filter: drop-shadow(0 0 4px rgb(var(--glow) / 45%));
 }
 
 .chart figcaption {

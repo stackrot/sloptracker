@@ -5,7 +5,7 @@ import { change, day, escape, money, price, stamp } from "./format";
 
 // First 8 hex digits of each file's SHA-256; test/static.test.ts checks them.
 export const ASSET_VERSIONS = {
-	css: "459e0467",
+	css: "4a8d1de8",
 	js: "03c18ca3",
 };
 
