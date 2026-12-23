@@ -394,6 +394,9 @@ button:focus-visible {
 	width: 100%;
 	border-collapse: collapse;
 	font-size: 0.82rem;
+	/* Unlike anywhere, this keeps a column as wide as its longest word, so
+	   company names stay whole. */
+	overflow-wrap: break-word;
 }
 
 .board th {
@@ -488,11 +491,40 @@ button:focus-visible {
 	margin-top: 1rem;
 }
 
+@media (max-width: 760px) {
+	.board .month {
+		display: none;
+	}
+}
+
+@media (max-width: 360px) {
+	.board {
+		font-size: 0.72rem;
+	}
+
+	.board th {
+		letter-spacing: 0;
+	}
+
+	.board .rank {
+		display: none;
+	}
+}
+
 @media (max-width: 560px) {
 	.board .ticker,
 	.board .price,
-	.board .month {
+	.board .delta [aria-hidden] {
 		display: none;
+	}
+
+	.board th,
+	.board td {
+		padding-right: 0.5rem;
+	}
+
+	.board th.num {
+		white-space: normal;
 	}
 }
 

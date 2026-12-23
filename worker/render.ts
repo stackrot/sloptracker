@@ -7,7 +7,7 @@ import { companyUrl, feedPath, ORIGIN } from "./urls";
 
 // First 8 hex digits of each file's SHA-256; test/static.test.ts checks them.
 export const ASSET_VERSIONS = {
-	css: "b0261079",
+	css: "6bde5936",
 	js: "03c18ca3",
 };
 
@@ -192,7 +192,7 @@ ${stats([
 	])}
 ${chart(page.history, "Combined")}
 <table class="board">
-<thead><tr><th scope="col"><span class="sr">rank</span>#</th>
+<thead><tr><th scope="col" class="rank"><span class="sr">rank</span>#</th>
 <th scope="col">company</th><th scope="col" class="ticker">ticker</th>
 <th scope="col" class="num">market cap</th>
 <th scope="col" class="num">1d</th>
