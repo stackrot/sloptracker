@@ -530,6 +530,31 @@ describe("api", () => {
 		expect((await get("/api/news", "curl/8.5.0")).status).toBe(200);
 		expect((await get("/api/news?c=nvidia", "curl/8.5.0")).status)
 			.toBe(200);
+		expect((await get("/feed.xml?c=nvidiaa", "curl/8.5.0")).status)
+			.toBe(404);
+	});
+
+	test("serves each company's news as RSS", async () => {
+		insert("chip&co", Date.UTC(2026, 10, 4, 21, 10), ",nvidia,openai,");
+		insert("other", 2000, ",meta,");
+		const response = await get("/feed.xml?c=nvidia", "Feedly/1.0");
+		const feed = await response.text();
+
+		expect(response.headers.get("content-type"))
+			.toBe("application/rss+xml; charset=utf-8");
+		expect(feed.split("<item>")).toHaveLength(2);
+		expect(feed).toContain("<title>Nvidia news · sloptracker</title>");
+		expect(feed).toContain("<title>chip&amp;co</title>");
+		expect(feed).toContain("<link>https://example.com/chip&amp;co</link>");
+		expect(feed).toContain(
+			"<pubDate>Wed, 04 Nov 2026 21:10:00 GMT</pubDate>");
+		expect(feed).toContain("<category>OpenAI</category>");
+		expect(feed).toContain(
+			'href="https://slop.stackrot.dev/feed.xml?c=nvidia" rel="self"');
+
+		const all = await (await get("/feed.xml", "Feedly/1.0")).text();
+		expect(all.split("<item>")).toHaveLength(3);
+		expect(all).toContain('/feed.xml" rel="self"');
 	});
 });
 

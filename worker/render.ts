@@ -3,14 +3,13 @@ import { COMPANIES, LISTED, PRIVATE, type Listed, type Private }
 import { combined, type Board, type Item, type Point } from "./data";
 import { FEEDS } from "./feeds";
 import { change, day, escape, money, price, stamp } from "./format";
+import { companyUrl, feedPath, ORIGIN } from "./urls";
 
 // First 8 hex digits of each file's SHA-256; test/static.test.ts checks them.
 export const ASSET_VERSIONS = {
 	css: "b0261079",
 	js: "03c18ca3",
 };
-
-export const ORIGIN = "https://slop.stackrot.dev";
 
 export interface Page {
 	board: Board[];
@@ -37,11 +36,6 @@ const HOME: Meta = {
 const SITE = { "@type": "WebSite", name: "sloptracker", url: HOME.url };
 
 const NAMES = new Map(COMPANIES.map((company) => [company.id, company.name]));
-
-function companyUrl(id: string): string
-{
-	return `${ORIGIN}/?c=${id}`;
-}
 
 function pageMeta(company?: string): Meta
 {
@@ -332,6 +326,7 @@ function newsSection(page: Page): string
 		: "news";
 	return `<section class="section" id="news" aria-labelledby="news-heading">
 <h2 id="news-heading">${heading}</h2>
+<p class="note"><a href="${feedPath(page.company)}">↳ rss</a></p>
 ${filters(page.company)}
 ${items ? `<ol class="stories">\n${items}\n</ol>`
 		: `<p class="note">no stories yet.</p>`}
@@ -346,6 +341,7 @@ function hints(): string
 <p><span class="prompt" aria-hidden="true">$</span> curl "${ORIGIN}/?c=nvidia"</p>
 <p><span class="prompt" aria-hidden="true">$</span> curl ${ORIGIN}/api/companies</p>
 <p><span class="prompt" aria-hidden="true">$</span> curl "${ORIGIN}/api/news?c=nvidia"</p>
+<p><span class="prompt" aria-hidden="true">$</span> curl "${ORIGIN}/feed.xml?c=nvidia"</p>
 <p class="sources">quotes and share counts from Finnhub. news from the ` +
 		`RSS feeds of ${sources}. 1w and 1m are changes in market cap. ` +
 		`private valuations link to their report. ` +
@@ -380,6 +376,8 @@ export function renderPage(page: Page): string
 	const meta = pageMeta(page.company);
 	const title = escape(meta.title);
 	const description = escape(meta.description);
+	const feedTitle = meta.about
+		? `${escape(meta.about)} news` : "sloptracker news";
 	const top = page.company
 		? companySection(page, page.company)
 		: `${listedSection(page)}\n${privateSection()}`;
@@ -401,6 +399,8 @@ export function renderPage(page: Page): string
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon.png">
+<link rel="alternate" type="application/rss+xml" title="${feedTitle}"` +
+		` href="${feedPath(page.company)}">
 <link rel="stylesheet" href="/styles.css?v=${ASSET_VERSIONS.css}">
 <script src="/site.js?v=${ASSET_VERSIONS.js}" defer></script>
 ${structuredData(meta)}

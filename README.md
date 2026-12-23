@@ -19,6 +19,7 @@ curl https://slop.stackrot.dev                    # plain-text board
 curl "https://slop.stackrot.dev/?c=nvidia"        # one company, by any company id
 curl https://slop.stackrot.dev/api/companies
 curl "https://slop.stackrot.dev/api/news?c=nvidia"
+curl "https://slop.stackrot.dev/feed.xml?c=nvidia" # the same news as RSS
 curl https://slop.stackrot.dev/api/status         # deployed version, last quote and story
 ```
 

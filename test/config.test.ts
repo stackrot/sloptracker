@@ -9,6 +9,16 @@ function file(path: string): string
 	return readFileSync(`${import.meta.dir}/../${path}`, "utf8");
 }
 
+// Any other path is served from public/ without running the Worker.
+test("every route the Worker handles is sent to it", () => {
+	const routes = [...file("worker/index.ts").matchAll(/case "([^"]+)":/g)]
+		.map(([, path]) => path.startsWith("/api/") ? "/api/*" : path);
+	const [, list] = file("wrangler.jsonc")
+		.match(/"run_worker_first": (\[[^\]]*\])/)!;
+
+	expect([...new Set(routes)].sort()).toEqual(JSON.parse(list).sort());
+});
+
 // The job rotation counts cron runs, so it has to know how often they fire.
 describe("cron", () => {
 	const minutes = RUN_INTERVAL / 60_000;

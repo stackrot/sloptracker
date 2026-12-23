@@ -1,6 +1,7 @@
 import { PRIVATE } from "./companies";
 import { board, freshness, isCompany, news, pageData } from "./data";
 import { renderPage, renderSitemap } from "./render";
+import { renderRss } from "./rss";
 import { sync } from "./sync";
 import { renderText } from "./text";
 
@@ -15,7 +16,7 @@ const SECURITY_HEADERS = {
 const CACHE = "public, max-age=60";
 
 // How many stories each kind of response lists.
-const STORIES = { html: 60, text: 20, json: 100 } as const;
+const STORIES = { html: 60, text: 20, json: 100, rss: 60 } as const;
 
 function isCli(ua: string | null): boolean
 {
@@ -109,15 +110,21 @@ async function status(env: Env): Promise<Response>
 	});
 }
 
-function sitemap(): Response
+function xml(body: string, type: string): Response
 {
-	return new Response(renderSitemap(), {
+	return new Response(body, {
 		headers: {
 			...SECURITY_HEADERS,
 			"cache-control": CACHE,
-			"content-type": "application/xml; charset=utf-8",
+			"content-type": `${type}; charset=utf-8`,
 		},
 	});
+}
+
+async function rss(env: Env, company?: string): Promise<Response>
+{
+	const items = await news(env, company, STORIES.rss);
+	return xml(renderRss(items, company), "application/rss+xml");
 }
 
 async function home(request: Request, env: Env, company?: string)
@@ -170,8 +177,12 @@ async function route(request: Request, env: Env): Promise<Response>
 			: stories(env, company);
 	case "/api/status":
 		return status(env);
+	case "/feed.xml":
+		return unknown
+			? json({ error: "unknown company" }, 404)
+			: rss(env, company);
 	case "/sitemap.xml":
-		return sitemap();
+		return xml(renderSitemap(), "application/xml");
 	default:
 		return url.pathname.startsWith("/api/")
 			? json({ error: "not found" }, 404)
