@@ -93,6 +93,13 @@ describe("feeds", () => {
 		expect(matchCompanies("robot arm picks up a cup")).toEqual([]);
 		expect(matchCompanies("AWS outage hits Amazon sellers"))
 			.toEqual(["amazon"]);
+		expect(matchCompanies("Scale AI and Figure AI hire")).toEqual(
+			["figure", "scale"]);
+		expect(matchCompanies("How companies can scale AI, and figure AI out"))
+			.toEqual([]);
+		expect(matchCompanies("Alphabet and Micron rise"))
+			.toEqual(["alphabet", "micron"]);
+		expect(matchCompanies("a one micron alphabet")).toEqual([]);
 	});
 });
 

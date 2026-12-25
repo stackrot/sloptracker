@@ -39,7 +39,7 @@ export const LISTED: Listed[] = [
 		id: "alphabet",
 		name: "Alphabet",
 		symbol: "GOOGL",
-		keywords: ["alphabet", "google", "deepmind", "Sundar Pichai"],
+		keywords: ["Alphabet", "google", "deepmind", "Sundar Pichai"],
 	},
 	{
 		id: "amazon",
@@ -70,7 +70,7 @@ export const LISTED: Listed[] = [
 		id: "micron",
 		name: "Micron",
 		symbol: "MU",
-		keywords: ["micron"],
+		keywords: ["Micron"],
 	},
 	{
 		id: "amd",
@@ -187,7 +187,7 @@ export const PRIVATE: Private[] = [
 		event: "Series C",
 		date: "2025-09-16",
 		source: "https://www.figure.ai/news/series-c",
-		keywords: ["figure ai"],
+		keywords: ["Figure AI"],
 	},
 	{
 		id: "ssi",
@@ -223,7 +223,7 @@ export const PRIVATE: Private[] = [
 		event: "Meta investment",
 		date: "2025-06-12",
 		source: "https://scale.com/blog/scale-ai-announces-next-phase-of-company-evolution",
-		keywords: ["scale ai"],
+		keywords: ["Scale AI"],
 	},
 	{
 		id: "mistral",
