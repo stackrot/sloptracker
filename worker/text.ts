@@ -54,7 +54,8 @@ function unlisted(): string[]
 	if (!PRIVATE.length)
 		return [];
 
-	const widths = [18, -10, 10];
+	const longest = Math.max(...PRIVATE.map((c) => c.name.length));
+	const widths = [longest, -10, 10];
 	const rows = [...PRIVATE].sort((a, b) => b.valuation - a.valuation);
 	return [
 		"",

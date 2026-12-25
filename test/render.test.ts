@@ -141,6 +141,16 @@ describe("render", () => {
 		expect(text).toContain("5 nov 09:05 utc · Example · Nvidia");
 	});
 
+	test("lines up the private companies' columns", () => {
+		const lines = renderText(board, []).split("\n");
+		const from = lines.findIndex((line) => line.startsWith("company "));
+		const rows = lines.slice(from, from + PRIVATE.length + 1);
+
+		expect(rows.at(-1)).toMatch(/\d{4}-\d{2}-\d{2}$/);
+		expect(new Set(rows.map((line) => line.lastIndexOf("  "))).size)
+			.toBe(1);
+	});
+
 	test("leaves removed companies out of plain-text stories", () => {
 		const tagged = (companies: string[]) => ({ ...news[0], companies });
 		const text = renderText(board,
