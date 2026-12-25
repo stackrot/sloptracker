@@ -228,6 +228,27 @@ describe("sync", () => {
 		expect(await news("meta")).toEqual([]);
 	});
 
+	// Only six calls can wait for a response at once, so a slow Finnhub would
+	// otherwise hold the feeds back until they time out.
+	test("fetches the feeds before it calls Finnhub", async () => {
+		const stub = globalThis.fetch;
+		const events: string[] = [];
+		globalThis.fetch = (async (input: RequestInfo | URL) => {
+			if (String(input).includes("finnhub.io")) {
+				events.push("finnhub");
+				return stub(input);
+			}
+			await Bun.sleep(1);
+			events.push("feed");
+			return stub(input);
+		}) as typeof fetch;
+		await run(1);
+
+		expect(events).toContain("feed");
+		expect(events.lastIndexOf("feed"))
+			.toBeLessThan(events.indexOf("finnhub"));
+	});
+
 	test("drops stories older than the retention window", async () => {
 		insert("old", Date.now() - 91 * DAY, ",nvidia,");
 		insert("new", Date.now() - 89 * DAY, ",nvidia,");

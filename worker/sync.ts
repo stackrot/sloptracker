@@ -229,14 +229,15 @@ export async function sync(env: Env, scheduledTime: number): Promise<void>
 {
 	const now = Date.now();
 	const jobs = jobsFor(scheduledTime);
-	const [priced, stories] = await Promise.all([
-		prices(env, jobs.shares),
-		Promise.all(jobs.feeds.map((feed) =>
-			news(env, feed, now).catch((error) => {
-				console.error(`feed ${feed.source}: ${error}`);
-				return [];
-			}))),
-	]);
+	// The feeds go first: a Worker can wait for only six responses at once,
+	// and a fetch's timeout also runs while it queues, so a slow Finnhub
+	// would time the feeds out before they were sent.
+	const stories = await Promise.all(jobs.feeds.map((feed) =>
+		news(env, feed, now).catch((error) => {
+			console.error(`feed ${feed.source}: ${error}`);
+			return [];
+		})));
+	const priced = await prices(env, jobs.shares);
 
 	const statements = stories.flat();
 	if (priced.length)
