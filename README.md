@@ -4,7 +4,7 @@ Market caps, private valuations and news for the companies riding the AI boom. L
 
 A Cloudflare Worker renders the page from a D1 database. A cron trigger runs every 15 minutes. Each run prices every listed company and fetches half the news feeds, so each feed is fetched every 30 minutes. A run can use more than the 10 ms of CPU the Workers Free plan allows, so this needs Workers Paid.
 
-Listed companies are priced with Finnhub's `/quote`. Share counts come from `/stock/profile2`, for half the companies each run, and market cap is price times shares. A run makes 26 calls at most, and the free tier allows 60 a minute. For ADRs, `adrRatio` converts the home-listing share count Finnhub reports into ADR-equivalent shares.
+Listed companies are priced with Finnhub's `/quote`. Share counts come from `/stock/profile2`, for half the companies each run, and market cap is price times shares. A run makes 27 calls at most, and the free tier allows 60 a minute. For ADRs, `adrRatio` converts the home-listing share count Finnhub reports into ADR-equivalent shares.
 
 Private companies show their last reported valuation, kept by hand in `worker/companies.ts` with a link to the report.
 

@@ -128,6 +128,12 @@ export const LISTED: Listed[] = [
 		symbol: "CBRS",
 		keywords: ["cerebras"],
 	},
+	{
+		id: "anthropic",
+		name: "Anthropic",
+		symbol: "ANT",
+		keywords: ["anthropic", "Claude", "Dario Amodei"],
+	},
 ];
 
 // The listed symbols as a JSON array: the companies a day's combined market
@@ -138,15 +144,6 @@ export const SYMBOLS = JSON.stringify(
 
 // Last reported valuations, updated by hand when a round closes.
 export const PRIVATE: Private[] = [
-	{
-		id: "anthropic",
-		name: "Anthropic",
-		valuation: 965e9,
-		event: "Series H",
-		date: "2026-05-28",
-		source: "https://www.cnbc.com/2026/05/28/anthropic-open-ai-startup-value.html",
-		keywords: ["anthropic", "Claude", "Dario Amodei"],
-	},
 	{
 		id: "openai",
 		name: "OpenAI",
