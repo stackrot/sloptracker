@@ -70,6 +70,12 @@ describe("feeds", () => {
 		expect(canonicalUrl("not a url")).toBeUndefined();
 	});
 
+	test("strips the BBC's tracking parameters", () => {
+		expect(canonicalUrl("https://www.bbc.co.uk/news/articles/x" +
+			"?at_medium=RSS&at_campaign=rss"))
+			.toBe("https://www.bbc.co.uk/news/articles/x");
+	});
+
 	test("keeps control characters out of titles", () => {
 		const [story] = parseFeed(RSS.replace("TSMC sign",
 			"TSMC &#27;]0;x&#7;\u001b[2J&#x9b;sign"), "Example");

@@ -65,7 +65,7 @@ const ENTITIES: Record<string, string> = {
 	nbsp: " ",
 };
 
-const TRACKING_PARAMS = /^(utm_.*|syn-.*|mod|ref|cmpid|smid|taid)$/;
+const TRACKING_PARAMS = /^(utm_.*|at_.*|syn-.*|mod|ref|cmpid|smid|taid)$/;
 const ENTITY = /&(#x?[0-9a-f]+|[a-z]+);/gi;
 const TAG = /<[^>]*>/g;
 const SPACE = /\s+/g;
