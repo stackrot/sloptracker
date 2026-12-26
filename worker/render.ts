@@ -344,7 +344,6 @@ function hints(): string
 <p><span class="prompt" aria-hidden="true">$</span> curl "${ORIGIN}/feed.xml?c=nvidia"</p>
 <p class="sources">quotes and share counts from Finnhub. news from the ` +
 		`RSS feeds of ${sources}. 1w and 1m are changes in market cap. ` +
-		`private valuations link to their report. ` +
 		`not investment advice.</p>
 <button id="cycle-phosphor" class="phosphor-control" type="button" hidden>` +
 		`↳ phosphor: amber</button>
